@@ -15,6 +15,8 @@
  *   POST /chamados/:id/encerrar-interno encerra o chamado interno (sem e-mail)
  *   POST /chamados/:id/status-interno   { status: aberto|em_andamento|aguardando_cliente, texto? } (sem e-mail)
  *   GET  /chamados/internos             chamados internos do autor (abertos; todos=true para todos)
+ *   GET  /cerebro/:cliente_id?desde=N   notas do Cérebro compartilhado do cliente com versão > N (máquina da Marsh)
+ *   POST /cerebro/:cliente_id           { notas: [{ caminho, conteudo, hash, hash_base, removido? }] } grava/remove notas
  * /api/agente (login da equipe):
  *   GET|POST /chaves, DELETE /chaves/:id   (administrador) a chave aparece em texto só na criação
  *   GET  /chamados/:id/analise          análise interna, rascunho/resposta enviada e preparo (a equipe vê; o cliente nunca)
@@ -26,6 +28,7 @@ const rateLimit = require('express-rate-limit');
 const pool = require('../db');
 const storage = require('../services/storage');
 const email = require('../services/email');
+const cerebro = require('../services/cerebro');
 
 const hashChave = c => crypto.createHash('sha256').update(String(c || '').trim()).digest('hex');
 const ehAdmin = t => t === 'admin_empresa' || t === 'admin_sistema';
@@ -61,6 +64,37 @@ async function chamadoDoAgente(req) {
      WHERE ch.id = $1 AND ch.empresa_id = $2 AND ch.origem = 'conector' AND ch.ativo = TRUE`,
     [req.params.id, req.agente.empresa_id])).rows[0] || null;
 }
+
+// ---- Cérebro compartilhado: a máquina da Marsh publica e recebe as notas de Programas/Processos do cliente ----
+async function clienteDoAgente(req) {
+  const id = Number(req.params.cliente_id);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return (await pool.query('SELECT id FROM clientes WHERE id = $1 AND empresa_id = $2',
+    [id, req.agente.empresa_id])).rows[0] || null;
+}
+
+servico.get('/cerebro/:cliente_id', async (req, res) => {
+  try {
+    const cli = await clienteDoAgente(req);
+    if (!cli) return res.status(404).json({ erro: 'Cliente não encontrado.' });
+    res.json(await cerebro.baixar(cli.id, req.query.desde));
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao baixar o Cérebro', detalhe: err.message });
+  }
+});
+
+servico.post('/cerebro/:cliente_id', async (req, res) => {
+  try {
+    const cli = await clienteDoAgente(req);
+    if (!cli) return res.status(404).json({ erro: 'Cliente não encontrado.' });
+    const { erro, itens } = cerebro.lerLote(req.body?.notas, true);
+    if (erro) return res.status(400).json({ erro });
+    res.json({ resultados: await cerebro.gravar({ empresa_id: req.agente.empresa_id, cliente_id: cli.id, itens,
+                                                  autor: 'Marsh (Daniel)' }) });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao gravar no Cérebro', detalhe: err.message });
+  }
+});
 
 servico.get('/chamados/pendentes', async (req, res) => {
   try {

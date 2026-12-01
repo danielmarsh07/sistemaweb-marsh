@@ -16,7 +16,8 @@ const crypto = require('crypto');
 const multer = require('multer');
 const pool = require('../db');
 const storage = require('../services/storage');
-const { PLANOS, gerarChave, hashChave, prefixoChave, listaSids, validarConexoes } = require('../services/licenca');
+const { PLANOS, gerarChave, hashChave, prefixoChave, listaSids, validarConexoes,
+        listaModulos } = require('../services/licenca');
 const cifra = require('../services/cifra');
 
 // Instalador do conector (~30 MB com o Python embutido)
@@ -25,7 +26,7 @@ const uploadInstalador = multer({ storage: multer.memoryStorage(), limits: { fil
 
 const COLUNAS = `l.id, l.cliente_id, l.produto, l.plano, l.max_usuarios, l.sids, l.data_inicio, l.data_fim,
   l.status, l.chave_prefixo, l.ultima_validacao, l.versao_conector, l.observacoes, l.data_criacao,
-  l.titular_nome, l.titular_email, l.max_maquinas, l.conexoes, l.chamados_exigem_aprovacao,
+  l.titular_nome, l.titular_email, l.max_maquinas, l.conexoes, l.chamados_exigem_aprovacao, l.modulos,
   (l.vaga_id IS NOT NULL AND l.usuario_id IS NOT NULL) AS licenca_de_vaga`;
 
 const USO_30D = `
@@ -145,7 +146,10 @@ router.get('/instaladores', async (req, res) => {
     const r = await pool.query(
       `SELECT id, versao, nome_arquivo, tamanho_bytes, sha256, data_publicacao
        FROM conector_instaladores ORDER BY id DESC LIMIT 20`);
-    res.json({ storage: storage.disponivel, instaladores: r.rows });
+    const a = await pool.query(
+      `SELECT id, versao, nome_arquivo, tamanho_bytes, sha256, data_publicacao
+       FROM conector_atualizacoes ORDER BY id DESC LIMIT 20`);
+    res.json({ storage: storage.disponivel, instaladores: r.rows, atualizacoes: a.rows });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao listar instaladores', detalhe: err.message });
   }
@@ -164,10 +168,29 @@ router.post('/instaladores', (req, res) => {
     const f = req.file;
     if (!f) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
     // Nome gerado pelo montar_pacote.ps1: MarshSAP-Conector-<versão>.zip; conteúdo precisa ser zip (PK\3\4)
-    const m = /^MarshSAP-Conector-(\d+\.\d+\.\d+)\.zip$/i.exec(f.originalname || '');
-    if (!m) return res.status(400).json({ erro: 'Envie o zip gerado pelo montar_pacote.ps1 (MarshSAP-Conector-<versão>.zip).' });
+    // Conector 0.9.8+: MarshSAP-Conector-atualizacao-<versão>.zip = atualização automática (só o código,
+    // assinado fora do portal); quem já tem o conector recebe na próxima validação da licença.
+    const atu = /^MarshSAP-Conector-atualizacao-(\d+\.\d+\.\d+)\.zip$/i.exec(f.originalname || '');
+    const m = atu || /^MarshSAP-Conector-(\d+\.\d+\.\d+)\.zip$/i.exec(f.originalname || '');
+    if (!m) return res.status(400).json({ erro: 'Envie o zip gerado pelo montar_pacote.ps1 (MarshSAP-Conector-<versão>.zip ou MarshSAP-Conector-atualizacao-<versão>.zip).' });
     if (f.buffer.length < 4 || f.buffer.readUInt32LE(0) !== 0x04034b50) {
       return res.status(400).json({ erro: 'O arquivo não é um zip válido.' });
+    }
+    if (atu) {
+      const versaoAtu = atu[1];
+      const nomeAtu = `MarshSAP-Conector-atualizacao-${versaoAtu}.zip`;
+      try {
+        const key = await storage.uploadNaKey({ key: `conector/${nomeAtu}`, buffer: f.buffer, mimeType: 'application/zip' });
+        const sha256 = crypto.createHash('sha256').update(f.buffer).digest('hex');
+        const r = await pool.query(
+          `INSERT INTO conector_atualizacoes (versao, storage_key, nome_arquivo, tamanho_bytes, sha256, publicado_por_usuario_id)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, versao, nome_arquivo, tamanho_bytes, sha256, data_publicacao`,
+          [versaoAtu, key, nomeAtu, f.buffer.length, sha256, req.usuario.id]);
+        return res.status(201).json({ mensagem: `Atualização ${versaoAtu} publicada: os conectores instalados baixam sozinhos na próxima validação da licença.`,
+                                      atualizacao: r.rows[0] });
+      } catch (e) {
+        return res.status(500).json({ erro: 'Erro ao publicar a atualização', detalhe: e.message });
+      }
     }
     const versao = m[1];
     const nome = `MarshSAP-Conector-${versao}.zip`;
@@ -353,14 +376,14 @@ router.post('/', async (req, res) => {
     const r = await pool.query(
       `INSERT INTO licencas (empresa_id, cliente_id, plano, max_usuarios, sids, data_inicio, data_fim,
          status, chave_hash, chave_prefixo, observacoes, criado_por_usuario_id,
-         titular_nome, titular_email, max_maquinas, conexoes, chamados_exigem_aprovacao)
+         titular_nome, titular_email, max_maquinas, conexoes, chamados_exigem_aprovacao, modulos)
        VALUES ($1, $2, $3, $4, $5, COALESCE($6::date, CURRENT_DATE), $7, 'ativa', $8, $9, $10, $11,
-         $12, $13, $14, $15::jsonb, $16)
+         $12, $13, $14, $15::jsonb, $16, $17)
        RETURNING id`,
       [empresa_id, cliente_id, plano, maxOuNulo(max_usuarios), listaSids(sids || 'DEV').join(','),
        data_inicio || null, data_fim, hashChave(chave), prefixoChave(chave), observacoes || null, req.usuario.id,
        textoOuNulo(titular_nome), textoOuNulo(titular_email), maxOuNulo(max_maquinas), JSON.stringify(cx.lista),
-       req.body.chamados_exigem_aprovacao !== false]
+       req.body.chamados_exigem_aprovacao !== false, listaModulos(req.body.modulos).join(',')]
     );
     res.status(201).json({ mensagem: 'Licença criada! Copie a chave agora: ela não será exibida de novo.',
                            id: r.rows[0].id, chave });
@@ -388,7 +411,7 @@ router.put('/:id', async (req, res) => {
       `UPDATE licencas SET plano = $1, max_usuarios = $2, sids = $3, data_inicio = $4, data_fim = $5,
          status = $6, observacoes = $7, atualizado_por_usuario_id = $8, data_atualizacao = NOW(),
          titular_nome = $11, titular_email = $12, max_maquinas = $13, conexoes = $14::jsonb,
-         chamados_exigem_aprovacao = $15
+         chamados_exigem_aprovacao = $15, modulos = $16
        WHERE id = $9 AND empresa_id = $10`,
       [b.plano ?? l.plano,
        b.max_usuarios !== undefined ? maxOuNulo(b.max_usuarios) : l.max_usuarios,
@@ -400,7 +423,8 @@ router.put('/:id', async (req, res) => {
        b.titular_email !== undefined ? textoOuNulo(b.titular_email) : l.titular_email,
        b.max_maquinas !== undefined ? maxOuNulo(b.max_maquinas) : l.max_maquinas,
        JSON.stringify(cx ? cx.lista : (l.conexoes || [])),
-       b.chamados_exigem_aprovacao !== undefined ? b.chamados_exigem_aprovacao : l.chamados_exigem_aprovacao]
+       b.chamados_exigem_aprovacao !== undefined ? b.chamados_exigem_aprovacao : l.chamados_exigem_aprovacao,
+       b.modulos !== undefined ? listaModulos(b.modulos).join(',') : (l.modulos || '')]
     );
     res.json({ mensagem: 'Licença atualizada!' });
   } catch (err) {

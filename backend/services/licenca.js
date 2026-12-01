@@ -58,6 +58,20 @@ function listaSids(sids) {
   return String(sids || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
 }
 
+// Adendos do Conector (contratados à parte), assinados na licença: o conector só libera o recurso com o nome aqui.
+//   dados_rh = consulta aos infotipos de RH (PA0*/PB0*) com PERNR visível; documentos/contato/banco seguem mascarados
+//   debug    = execução de report e debugger (perfil ABAP)
+//   cpi      = consulta ao CPI/BTP (perfil ABAP)
+//   cerebro  = Cérebro compartilhado: notas de programas e processos trocadas entre os conectores do cliente e a Marsh
+const ADENDOS_CONECTOR = { dados_rh: 'Dados de RH (infotipos)', debug: 'Execução e debug', cpi: 'CPI / BTP',
+                           cerebro: 'Cérebro compartilhado' };
+
+/** 'dados_rh, debug' ou ['dados_rh'] -> ['dados_rh', 'debug'] (só adendos conhecidos, sem repetir). */
+function listaModulos(valor) {
+  const itens = Array.isArray(valor) ? valor : String(valor || '').split(',');
+  return [...new Set(itens.map(s => String(s).trim().toLowerCase()).filter(s => ADENDOS_CONECTOR[s]))];
+}
+
 const MAX_CONEXOES = 10;
 
 /**
@@ -117,4 +131,4 @@ function conexoesDosSids(conexoes, sids) {
 }
 
 module.exports = { PLANOS, VALIDADE_DIAS, gerarChave, hashChave, prefixoChave, chavePublicaPem, assinar, listaSids,
-                   validarConexoes, conexoesDosSids };
+                   validarConexoes, conexoesDosSids, ADENDOS_CONECTOR, listaModulos };

@@ -12,19 +12,26 @@
  * POST /chamados/listar   { chave, usuario_hash, maquina_hash, todos? } -> chamados do conector desta licença
  * POST /chamados/:id/anexos  multipart: arquivo + chave, usuario_hash, maquina_hash -> anexo no chamado do consultor
  * POST /log-producao     { chave, usuario_hash, maquina_hash, registros } -> log das consultas a sistemas de produção
+ * POST /cerebro/baixar   { chave, usuario_hash, maquina_hash, desde } -> notas do Cérebro compartilhado com versão > desde
+ * POST /cerebro/enviar   { chave, usuario_hash, maquina_hash, notas: [{ caminho, conteudo, hash, hash_base }] }
+ *                                                        -> grava notas Programas/Processos (adendo "cerebro")
  *
  * Nunca recebe código-fonte nem dados do SAP: só contadores, hash do usuário e identificação da máquina.
  * Exceção consciente: /chamados recebe o texto que o consultor do cliente aprovou enviar (pedido +
  * especificação em markdown + nomes dos objetos Z) — é o próprio conteúdo do chamado — e os anexos que ele envia.
  * /log-producao recebe, só de sistemas marcados como produção, O QUE foi consultado (ferramenta e parâmetros,
  * ex.: o SELECT) para a auditoria do cliente; os dados retornados nunca saem da máquina.
+ * /cerebro/* (só com o adendo "cerebro") recebe e devolve as notas Markdown de programas e processos do próprio
+ * cliente, que os consultores dele escrevem com o Claude; segredos aparentes são recusados (services/cerebro.js).
  */
 const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const pool = require('../db');
-const { PLANOS, VALIDADE_DIAS, hashChave, chavePublicaPem, assinar, listaSids, conexoesDosSids } = require('../services/licenca');
+const { PLANOS, VALIDADE_DIAS, hashChave, chavePublicaPem, assinar, listaSids, conexoesDosSids,
+        listaModulos } = require('../services/licenca');
 const { notificarNovoChamado, notificarNovoAtendimento } = require('../services/email');
+const cerebro = require('../services/cerebro');
 
 const limiter = rateLimit({
   windowMs: 60 * 1000,
@@ -237,15 +244,49 @@ router.post('/validar', async (req, res) => {
       emitida_em: agora.toISOString(),
       expira_em: expira.toISOString(),
       // A licença assinada fica presa àquela máquina (cache copiado para outra não serve)
-      maquina_hash: maquina.maquina_hash
+      maquina_hash: maquina.maquina_hash,
+      // Adendos contratados (conector 0.9.8+: dados_rh libera infotipos de RH; debug e cpi já eram lidos daqui)
+      modulos: listaModulos(l.modulos)
     };
     try {
-      res.json(assinar(payload));
+      // Fora da parte assinada: última atualização publicada, quando é mais nova que a do conector. O pacote
+      // tem assinatura própria (chave de atualização que não fica no portal), conferida pelo conector.
+      const ult = (await pool.query('SELECT versao FROM conector_atualizacoes ORDER BY id DESC LIMIT 1')).rows[0];
+      const atualizacao = ult && compararVersao(ult.versao, versao) > 0 ? { versao: ult.versao } : undefined;
+      res.json({ ...assinar(payload), ...(atualizacao ? { atualizacao } : {}) });
     } catch (e) {
       res.status(503).json({ erro: 'Assinatura de licença não configurada no servidor.' });
     }
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao validar licença', detalhe: err.message });
+  }
+});
+
+/** '0.9.10' x '0.9.9' por número (não por texto). Versão ilegível conta como 0. */
+function compararVersao(a, b) {
+  const pa = String(a || '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+// POST /atualizacao — { chave, usuario_hash, maquina_hash, versao } -> { url } (link temporário do pacote de
+// atualização). Só para licença ativa e máquina já ativada e não revogada. O conector confere a assinatura do
+// pacote (chave de atualização da Marsh) antes de usar: o portal só guarda e entrega.
+router.post('/atualizacao', async (req, res) => {
+  try {
+    const ctx = await autenticarConector(req, res, false);
+    if (!ctx) return;
+    const versao = String(req.body?.versao || '').trim();
+    const r = await pool.query('SELECT versao, storage_key, nome_arquivo FROM conector_atualizacoes WHERE versao = $1 ORDER BY id DESC LIMIT 1', [versao]);
+    if (!r.rows.length) return res.status(404).json({ erro: `Atualização ${versao} não publicada.` });
+    if (!storage.disponivel) return res.status(503).json({ erro: 'Armazenamento indisponível.' });
+    const a = r.rows[0];
+    res.json({ versao: a.versao, url: await storage.getDownloadUrl(a.storage_key, a.nome_arquivo, 600) });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao buscar a atualização', detalhe: err.message });
   }
 });
 
@@ -675,6 +716,45 @@ router.post('/chamados/listar', async (req, res) => {
     })));
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao listar chamados', detalhe: err.message });
+  }
+});
+
+// ===== CÉREBRO COMPARTILHADO (adendo "cerebro") =====
+// Notas de Programas/ e Processos/ do cliente da licença, trocadas entre os conectores dele e a Marsh.
+
+async function autenticarCerebro(req, res) {
+  const auth = await autenticarConector(req, res, false);
+  if (!auth) return null;
+  if (!listaModulos(auth.l.modulos).includes('cerebro')) {
+    res.status(403).json({ erro: 'Cérebro compartilhado não contratado nesta licença.', motivo: 'modulo' });
+    return null;
+  }
+  return auth;
+}
+
+router.post('/cerebro/baixar', async (req, res) => {
+  try {
+    const auth = await autenticarCerebro(req, res);
+    if (!auth) return;
+    res.json(await cerebro.baixar(auth.l.cliente_id, req.body?.desde));
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao baixar o Cérebro', detalhe: err.message });
+  }
+});
+
+router.post('/cerebro/enviar', async (req, res) => {
+  try {
+    const auth = await autenticarCerebro(req, res);
+    if (!auth) return;
+    const { erro, itens } = cerebro.lerLote(req.body?.notas, false);
+    if (erro) return res.status(400).json({ erro });
+    const quem = auth.l.titular_nome || auth.l.cliente_nome || 'Conector';
+    const autor = auth.nome_maquina ? `${quem} (${auth.nome_maquina})` : quem;
+    const resultados = await cerebro.gravar({ empresa_id: auth.l.empresa_id || 1, cliente_id: auth.l.cliente_id,
+                                              itens, autor });
+    res.json({ resultados });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao gravar no Cérebro', detalhe: err.message });
   }
 });
 

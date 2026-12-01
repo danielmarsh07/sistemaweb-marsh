@@ -22,6 +22,15 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v9.6', data: '2026-12-01', destaques: [
+      'Cérebro compartilhado: os conectores da empresa compartilham o conhecimento de programas e processos com a Marsh',
+      'Novo adendo "Cérebro compartilhado" na licença do Conector SAP'
+    ] },
+    { versao: 'v9.5', data: '2026-12-01', destaques: [
+      'Licença do Conector SAP ganha adendos: Dados de RH (consulta aos infotipos com nº pessoal, documentos e banco continuam mascarados), Execução e debug, e CPI / BTP',
+      'Atualização automática do Conector SAP: a partir da versão 0.9.8, quem já tem o conector recebe as novas versões sozinho, sem reinstalar',
+      'Em Instaladores, o pacote de atualização do Conector é publicado no mesmo lugar do instalador'
+    ] },
     { versao: 'v9.4', data: '2026-11-27', destaques: [
       'E-mails do sistema: quando o cliente responde, a resposta chega na caixa da Marsh no domínio marshconsultoria.com.br (antes ia para o noreply e se perdia)',
       'Remetente, caixa de resposta e e-mail de contato do rodapé e da proposta agora são configuráveis, todos no domínio da Marsh'

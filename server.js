@@ -15,6 +15,9 @@ app.use(cors());
 // Chamado do Conector SAP traz a especificação em markdown (até 200 mil caracteres): limite maior só nessa rota
 app.use('/api/licencas-conector/chamados', express.json({ limit: '2mb' }));
 app.use('/api/licencas-conector/log-producao', express.json({ limit: '1mb' }));
+// Cérebro compartilhado: lote de notas Markdown (até 8 MB somados, conferido em services/cerebro.js)
+app.use('/api/licencas-conector/cerebro', express.json({ limit: '10mb' }));
+app.use('/api/agente-servico/cerebro', express.json({ limit: '10mb' }));
 app.use(express.json());
 
 // Toda resposta 5xx vira alerta (Sistema → Alertas + e-mail aos administradores, agrupado)
@@ -584,6 +587,41 @@ async function iniciar() {
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_chamados_origem_aprov ON chamados(origem, aprovacao_cliente);`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_chamados_licenca ON chamados(licenca_id) WHERE licenca_id IS NOT NULL;`);
     await pool.query(`ALTER TABLE licencas ADD COLUMN IF NOT EXISTS chamados_exigem_aprovacao BOOLEAN NOT NULL DEFAULT TRUE;`);
+    //     Adendos do Conector assinados na licença (dados_rh, debug, cpi - services/licenca.js), separados por vírgula
+    await pool.query(`ALTER TABLE licencas ADD COLUMN IF NOT EXISTS modulos TEXT NOT NULL DEFAULT '';`);
+    //     Atualização automática do conector (só o código, assinado com a chave de atualização da Marsh, que NÃO
+    //     fica no portal): o /validar avisa a última versão e o conector baixa por POST /atualizacao.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS conector_atualizacoes (
+        id SERIAL PRIMARY KEY,
+        versao VARCHAR(30) NOT NULL,
+        storage_key VARCHAR(255) NOT NULL,
+        nome_arquivo VARCHAR(150) NOT NULL,
+        tamanho_bytes BIGINT NOT NULL,
+        sha256 VARCHAR(64) NOT NULL,
+        publicado_por_usuario_id INTEGER,
+        data_publicacao TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    //     Cérebro compartilhado (adendo "cerebro"): notas Programas/*.md e Processos/*.md por cliente, trocadas entre
+    //     os conectores do cliente e a máquina da Marsh. versao = sequence global, crescente a cada gravação.
+    await pool.query(`CREATE SEQUENCE IF NOT EXISTS cerebro_notas_versao_seq;`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS cerebro_notas (
+        id SERIAL PRIMARY KEY,
+        empresa_id INTEGER NOT NULL,
+        cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+        caminho TEXT NOT NULL,
+        conteudo TEXT NOT NULL DEFAULT '',
+        hash TEXT NOT NULL,
+        versao BIGINT NOT NULL,
+        removido BOOLEAN NOT NULL DEFAULT FALSE,
+        atualizado_por TEXT,
+        atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (cliente_id, caminho)
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_cerebro_notas_cliente_versao ON cerebro_notas(cliente_id, versao);`);
 
     // 21. Treinamentos (portal do cliente): cursos, aulas, liberação por cliente, progresso por usuário
     await pool.query(`

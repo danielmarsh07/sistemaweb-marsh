@@ -1583,6 +1583,7 @@ async function abrirNovaLicenca() {
   form.data_fim.value = isoLocal(fim);
   form.cliente_id.disabled = false;
   form.chamados_exigem_aprovacao.checked = true;
+  ['dados_rh', 'debug', 'cpi', 'cerebro'].forEach(m => { form['modulo_' + m].checked = false; });
   renderConexoesLicenca([]);
   document.getElementById('licenca-status-row').style.display = 'none';
   document.getElementById('modal-licenca-titulo').textContent = 'Nova licença';
@@ -1608,6 +1609,8 @@ async function editarLicenca(id) {
   form.titular_email.value = l.titular_email || '';
   form.max_maquinas.value = l.max_maquinas || '';
   form.chamados_exigem_aprovacao.checked = l.chamados_exigem_aprovacao !== false;
+  const mods = String(l.modulos || '').split(',');
+  ['dados_rh', 'debug', 'cpi', 'cerebro'].forEach(m => { form['modulo_' + m].checked = mods.includes(m); });
   renderConexoesLicenca(l.conexoes || []);
   document.getElementById('licenca-status-row').style.display = '';
   document.getElementById('modal-licenca-titulo').textContent = `Editar licença — ${l.cliente_nome}`;
@@ -1627,6 +1630,7 @@ async function salvarLicenca() {
     titular_email: form.titular_email.value,
     max_maquinas: form.max_maquinas.value,
     chamados_exigem_aprovacao: form.chamados_exigem_aprovacao.checked,
+    modulos: ['dados_rh', 'debug', 'cpi', 'cerebro'].filter(m => form['modulo_' + m].checked),
     conexoes: lerConexoesLicenca()
   };
   if (licencaEmEdicao) dados.status = form.status.value;
@@ -1797,6 +1801,7 @@ async function verUsoLicenca(id) {
         ${fichaLinha('Chave', `${escapeHtml(l.chave_prefixo)}-••••-••••`)}
         ${fichaLinha('Usuários (30 dias)', `${l.usuarios_ativos} de ${l.max_usuarios || 'ilimitados'}`)}
         ${fichaLinha('Máquinas', `${l.maquinas_ativas} de ${l.max_maquinas || 'ilimitadas'} · ${l.maquinas_online_24h} online nas últimas 24h`)}
+        ${fichaLinha('Adendos', escapeHtml(String(l.modulos || '').split(',').filter(Boolean).map(m => ({ dados_rh: 'Dados de RH', debug: 'Execução e debug', cpi: 'CPI / BTP', cerebro: 'Cérebro compartilhado' })[m] || m).join(' · ')) || '—')}
         ${fichaLinha('Chamados do Conector', l.licenca_de_vaga ? 'já entram aprovados pelo próprio usuário da vaga'
           : l.chamados_exigem_aprovacao !== false ? 'precisam da aprovação do cliente' : 'entram sem aprovação')}
         ${fichaLinha('Último contato', l.ultima_validacao ? formatDataHora(l.ultima_validacao) + (l.versao_conector ? ` · versão ${escapeHtml(l.versao_conector)}` : '') : 'nunca')}

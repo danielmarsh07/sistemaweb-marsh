@@ -150,6 +150,30 @@ prioridade?, pedido, especificacao, objetos?, solicitante_nome, solicitante_emai
 
 Teste: `node testes/chamados-conector.js` (87 verificações; usa ~40 das 60 requisições/minuto do conector).
 
+## Cérebro compartilhado (adendo `cerebro`, portal v9.6)
+
+Notas Markdown sobre os **objetos** do cliente (só `Programas/<nome>.md` e `Processos/<nome>.md`) trocadas entre
+todos os conectores do cliente e a máquina da Marsh. Tabela `cerebro_notas` (uma linha por cliente + caminho, com a
+última versão), número de versão global da sequence `cerebro_notas_versao_seq`. Código: `backend/services/cerebro.js`.
+
+| Rota | Autenticação | Corpo / parâmetros | Resposta |
+|---|---|---|---|
+| `POST /api/licencas-conector/cerebro/baixar` | chave + `usuario_hash` + `maquina_hash` (máquina ativada) e adendo `cerebro` | `{ desde }` | `{ versao_atual, notas: [{ caminho, conteudo, hash, versao, removido, atualizado_por, atualizado_em }], mais? }` |
+| `POST /api/licencas-conector/cerebro/enviar` | idem | `{ notas: [{ caminho, conteudo, hash?, hash_base }] }` | `{ resultados: [{ caminho, status, versao?, atual?, erro? }] }` |
+| `GET /api/agente-servico/cerebro/:cliente_id?desde=N` | `Authorization: Bearer MRSH-AG-...` (chave do agente) | - | igual ao baixar |
+| `POST /api/agente-servico/cerebro/:cliente_id` | idem | `{ notas: [{ caminho, conteudo, hash?, hash_base, removido? }] }` | igual ao enviar; autor "Marsh (Daniel)" |
+
+- Sem o adendo: 403 `{ erro: "Cérebro compartilhado não contratado nesta licença.", motivo: "modulo" }`.
+- `status`: `ok` (gravou nova versão), `igual` (conteúdo já é o atual), `conflito` (a base enviada não é a atual;
+  `atual` = `{ conteudo, hash, versao, removido }`), `recusado` (`erro` diz o motivo).
+- Regra: nota nova grava; nota existente grava só se `hash_base` = hash atual; nota removida pela Marsh volta só se
+  reenviada sem `hash_base` (editar a antiga dá conflito com `removido: true`). O conector nunca remove.
+- Limites: 300 notas e 8 MB por envio, 300 KB por nota, 500 notas por resposta do baixar (`mais: true` = pedir de novo
+  com `desde = versao_atual`). `hash` = sha256 hex do conteúdo em UTF-8 (se mandado, tem de bater).
+- Recusa conteúdo com cara de segredo: chave de licença (`MRSH-XXXX-`), `-----BEGIN`, `clientsecret`, `password=`/`:`,
+  `senha=`/`:` seguido de valor.
+- O adendo é por licença: cada licença do cliente (inclusive as de vaga) precisa dele marcado.
+
 ## Rotas do painel / portal (`/api/licencas`, com login)
 
 - `GET /download` — admin sempre; cliente só com licença ativa (status ativa e dentro da validade).
