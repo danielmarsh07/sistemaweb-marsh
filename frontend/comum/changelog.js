@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v9.7', data: '2026-12-02', destaques: [
+      'Chamados: botão "Mudar status" no detalhe do chamado, para a equipe e para o cliente no portal (aberto, em andamento, aguardando cliente, resolvido ou fechado)',
+      'Cada mudança de status fica no histórico do chamado e avisa o outro lado'
+    ] },
     { versao: 'v9.6', data: '2026-12-01', destaques: [
       'Cérebro compartilhado: os conectores da empresa compartilham o conhecimento de programas e processos com a Marsh',
       'Novo adendo "Cérebro compartilhado" na licença do Conector SAP'

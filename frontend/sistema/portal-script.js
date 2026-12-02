@@ -1086,6 +1086,16 @@ function renderBlocoConcluido(ch, concluido) {
     return div;
   })();
 
+  // Mudar status: o cliente escolhe qualquer status (fica no histórico e o ABAP responsável é avisado)
+  const blocoStatus = `
+        <div class="bloco-concluido-acao">
+          <p>Mudar o status do chamado:</p>
+          <select id="portal-status-sel" aria-label="Novo status" style="padding:6px 8px;border-radius:6px">
+            ${OPCOES_STATUS_PORTAL.map(([v, l]) => `<option value="${v}"${v === ch.status ? ' selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <button class="btn-reabrir" onclick="mudarStatusChamado(${ch.id})">Mudar status</button>
+        </div>`;
+
   // Chamado ativo: o cliente pode encerrar quando o problema foi resolvido ou o pedido não é mais necessário
   if (!concluido) {
     wrapper.innerHTML = `
@@ -1094,6 +1104,7 @@ function renderBlocoConcluido(ch, concluido) {
           <p>Problema resolvido ou o chamado não é mais necessário? Você pode encerrá-lo.</p>
           <button class="btn-reabrir" onclick="encerrarChamado(${ch.id})">✓ Encerrar chamado</button>
         </div>
+        ${blocoStatus}
       </div>
     `;
     return;
@@ -1108,6 +1119,7 @@ function renderBlocoConcluido(ch, concluido) {
         <p>O problema voltou? Você pode reabrir esse chamado.</p>
         <button class="btn-reabrir" onclick="reabrirChamado(${ch.id})">↻ Reabrir chamado</button>
       </div>
+      ${blocoStatus}
       <div class="bloco-csat">
         <h4>${jaAvaliou ? 'Sua avaliação' : 'Como foi o atendimento?'}</h4>
         <div class="stars-row" id="stars-row" data-nota="${nota}">
@@ -1162,6 +1174,26 @@ async function encerrarChamado(chamadoId) {
   await abrirDetalhe(chamadoId);
 }
 
+const OPCOES_STATUS_PORTAL = [
+  ['aberto', 'Aberto'], ['em_andamento', 'Em andamento'], ['aguardando_cliente', 'Aguardando cliente'],
+  ['resolvido', 'Resolvido'], ['fechado', 'Fechado']
+];
+
+async function mudarStatusChamado(chamadoId) {
+  const status = document.getElementById('portal-status-sel').value;
+  const observacao = prompt('Mudar o status do chamado. Se quiser, conte o motivo (opcional):');
+  if (observacao === null) return; // cancelou
+  const res = await apiFetch(`${API}/chamados/${chamadoId}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ status, observacao })
+  });
+  if (!res) return;
+  const e = await res.json().catch(() => ({}));
+  if (!res.ok) { alert(e.erro || 'Erro ao mudar o status.'); return; }
+  await carregarChamados();
+  await abrirDetalhe(chamadoId);
+}
+
 async function reabrirChamado(chamadoId) {
   const motivo = prompt('Conta o que ainda não foi resolvido (opcional, mas ajuda muito):');
   if (motivo === null) return; // cancelou
@@ -1194,7 +1226,8 @@ function renderTimeline(atendimentos) {
     reabertura: '#0d6efd',
     aprovacao: '#10b981',
     recusa: '#ef4444',
-    fechamento: '#10b981'
+    fechamento: '#10b981',
+    atualizacao: '#8b5cf6'
   };
 
   const labels = {
@@ -1205,7 +1238,8 @@ function renderTimeline(atendimentos) {
     reabertura: 'Reabertura',
     aprovacao: 'Aprovação',
     recusa: 'Recusa',
-    fechamento: 'Encerramento'
+    fechamento: 'Encerramento',
+    atualizacao: 'Mudança de status'
   };
 
   container.innerHTML = atendimentos.map(a => `

@@ -878,6 +878,91 @@ router.post('/:id/encerrar', async (req, res) => {
   }
 });
 
+// PUT - Mudar só o status do chamado: { status, observacao? }. Equipe Marsh e cliente (o cliente só nos
+// chamados da própria empresa; usuário de vaga só nos próprios, pelo chamadosDoAluno). Qualquer um dos
+// 5 status; fechar/resolver grava a data de fechamento e voltar para um status ativo a limpa.
+// Fica no log de status e na timeline; avisa o outro lado (equipe -> quem abriu; cliente -> ABAP responsável).
+const STATUS_CHAMADO = Object.keys(ROTULO_STATUS);
+router.put('/:id/status', async (req, res) => {
+  const empresa_id = req.usuario.empresa_id || 1;
+  const isCliente = req.usuario.tipo === 'cliente';
+  const status = String(req.body?.status || '').trim().toLowerCase();
+  const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao.trim() : '';
+  if (!STATUS_CHAMADO.includes(status)) {
+    return res.status(400).json({ erro: `Status inválido. Use: ${STATUS_CHAMADO.join(', ')}.` });
+  }
+  if (observacao.length > 5000) return res.status(400).json({ erro: 'Observação deve ter até 5.000 caracteres.' });
+
+  try {
+    let q = 'SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE';
+    const params = [req.params.id, empresa_id];
+    if (isCliente) {
+      if (!req.usuario.cliente_id) return res.status(403).json({ erro: 'Usuário não vinculado a um cliente.' });
+      q += ' AND cliente_id = $3';
+      params.push(req.usuario.cliente_id);
+    }
+    const atual = await pool.query(q, params);
+    if (!atual.rows.length) return res.status(404).json({ erro: 'Chamado não encontrado' });
+    const ch = atual.rows[0];
+    if (ch.status === status) {
+      return res.json({ mensagem: `O chamado já está como ${ROTULO_STATUS[status]}.`, chamado: { id: ch.id, status } });
+    }
+
+    const nome = req.usuario.nome || (await pool.query('SELECT nome FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.nome || 'usuário';
+    const encerra = status === 'resolvido' || status === 'fechado';
+    const texto = `Status alterado de ${ROTULO_STATUS[ch.status] || ch.status} para ${ROTULO_STATUS[status]} ` +
+      `${isCliente ? 'pelo cliente' : 'pela Marsh'} (${nome}).${observacao ? `\n\n${observacao}` : ''}`;
+
+    const client = await pool.connect();
+    let chamado, atendimento;
+    try {
+      await client.query('BEGIN');
+      // A condição de status no UPDATE segura duas trocas simultâneas a partir do mesmo status
+      const up = await client.query(
+        `UPDATE chamados SET status = $1,
+           data_fechamento = CASE WHEN $2 THEN COALESCE(data_fechamento, NOW()) ELSE NULL END,
+           atualizado_por_usuario_id = $3, data_atualizacao = NOW()
+         WHERE id = $4 AND empresa_id = $5 AND status = $6
+         RETURNING *`,
+        [status, encerra, req.usuario.id, ch.id, empresa_id, ch.status]);
+      if (!up.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ erro: 'O status do chamado mudou enquanto isso. Abra de novo e confira.' });
+      }
+      chamado = up.rows[0];
+      atendimento = (await client.query(
+        `INSERT INTO atendimentos (chamado_id, usuario_id, tipo, descricao, data_atendimento)
+         VALUES ($1, $2, 'atualizacao', $3, NOW()) RETURNING *`,
+        [ch.id, req.usuario.id, texto])).rows[0];
+      await client.query(
+        `INSERT INTO chamados_status_log (chamado_id, empresa_id, usuario_id, status_anterior, status_novo, observacao)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [ch.id, empresa_id, req.usuario.id, ch.status, status, observacao || null]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+
+    if (isCliente) {
+      notificarNovoAtendimento({
+        atendimento, chamado, remetente_tipo: req.usuario.tipo, remetente_nome: nome, empresa_id
+      }).catch(() => {});
+    } else {
+      notificarAtualizacaoStatus({ chamado, statusAnterior: ch.status, empresa_id }).catch(() => {});
+    }
+
+    res.json({
+      mensagem: `Status alterado para ${ROTULO_STATUS[status]}.`,
+      chamado: { id: chamado.id, status: chamado.status, data_fechamento: chamado.data_fechamento }
+    });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao mudar o status do chamado', detalhe: err.message });
+  }
+});
+
 // POST - Avaliar chamado (CSAT) — só cliente, só após resolvido/fechado
 router.post('/:id/avaliar', async (req, res) => {
   const empresa_id = req.usuario.empresa_id || 1;
