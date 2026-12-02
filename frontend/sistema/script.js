@@ -2587,7 +2587,7 @@ async function abrirDetalheChamado(id) {
       ${ch.origem !== 'conector' && (ch.sid || ch.modulo || ch.tipo_demanda) ? `
       <div><strong>Servidor SAP:</strong> ${escapeHtml(ch.sid || '-')}${ch.modulo ? ` · ${escapeHtml(ch.modulo)}` : ''}</div>
       <div><strong>Tipo:</strong> ${escapeHtml({ erro: 'Erro', duvida: 'Dúvida', melhoria: 'Melhoria', nova_funcionalidade: 'Nova funcionalidade' }[ch.tipo_demanda] || '-')}</div>` : ''}
-      <div><strong>Status:</strong> ${seletorStatusChamado(ch)}</div>
+      <div><strong>Status:</strong> ${badgeStatus(ch.status)}</div>
       <div><strong>Prioridade:</strong> ${badgePrioridade(ch.prioridade)}</div>
       ${ch.sla && ch.sla.sla_status !== 'concluido' ? `<div><strong>SLA:</strong> ${badgeSlaInlineDetalhe(ch.sla)}</div>` : ''}
       <div><strong>Categoria:</strong> ${escapeHtml(ch.categoria || '-')}</div>
@@ -2613,36 +2613,12 @@ async function abrirDetalheChamado(id) {
   renderAnexosDashboard(ch);
   resetForm('#form-atendimento');
   document.getElementById('atendimento-chamado-id').value = ch.id;
+  document.getElementById('form-atendimento').dataset.statusAtual = ch.status;
 
   showModal('#modal-detalhe-chamado');
 
   // Marca atendimentos como lidos para o usuário atual
   apiFetch(`${API_URL}/chamados/${id}/marcar-lido`, { method: 'POST' }).catch(() => {});
-}
-
-// Status do chamado direto no detalhe (antes só pelo Editar): troca, registra no histórico e avisa o cliente
-const OPCOES_STATUS_CHAMADO = [
-  ['aberto', 'Aberto'], ['em_andamento', 'Em andamento'], ['aguardando_cliente', 'Aguardando cliente'],
-  ['resolvido', 'Resolvido'], ['fechado', 'Fechado']
-];
-function seletorStatusChamado(ch) {
-  return `${badgeStatus(ch.status)}
-    <select id="detalhe-status-sel" style="padding:2px 4px;margin-left:6px" aria-label="Novo status">
-      ${OPCOES_STATUS_CHAMADO.map(([v, l]) => `<option value="${v}"${v === ch.status ? ' selected' : ''}>${l}</option>`).join('')}
-    </select>
-    <button type="button" class="cc-btn" style="padding:2px 10px" onclick="salvarStatusChamado(${ch.id})">Mudar status</button>`;
-}
-
-async function salvarStatusChamado(id) {
-  const status = document.getElementById('detalhe-status-sel').value;
-  const observacao = prompt('Mudar o status do chamado. Se quiser, deixe uma observação (opcional):');
-  if (observacao === null) return; // cancelou
-  const res = await apiFetch(`${API_URL}/chamados/${id}/status`, { method: 'PUT', body: JSON.stringify({ status, observacao }) });
-  if (!res) return;
-  const r = await res.json().catch(() => ({}));
-  if (!res.ok) { alert(r.erro || 'Erro ao mudar o status.'); return; }
-  await abrirDetalheChamado(id);
-  loadChamados();
 }
 
 // ABAP responsável pelo chamado: com quem abriu, é o único que recebe os e-mails do chamado
@@ -2843,24 +2819,50 @@ function renderTimeline(atendimentos) {
   `).join('');
 }
 
+// Registrar atendimento e/ou mudar o status. Com descrição: grava o atendimento (como antes) e, se escolheu
+// outro status, troca em seguida. Sem descrição: só troca o status (Solução sem texto = Resolvido).
+// Se o chamado ficou resolvido/fechado, o pop-up fecha e volta para a listagem.
 async function salvarAtendimento() {
   const form = document.getElementById('form-atendimento');
   const dados = {
     chamado_id: parseInt(form.chamado_id.value),
     tipo: form.tipo.value,
-    descricao: form.descricao.value,
+    descricao: form.descricao.value.trim(),
     tempo_gasto_minutos: parseInt(form.tempo_gasto_minutos.value) || 0
   };
+  let statusNovo = form.status_novo.value;
+  if (!dados.descricao && !statusNovo && dados.tipo === 'solucao') statusNovo = 'resolvido';
+  if (!dados.descricao && !statusNovo) {
+    alert('Escreva a descrição do atendimento ou escolha um novo status.');
+    form.descricao.focus();
+    return;
+  }
 
   try {
-    const res = await apiFetch(`${API_URL}/atendimentos`, { method: 'POST', body: JSON.stringify(dados) });
-    if (!res) return;
-    if (!res.ok) { const e = await res.json(); alert(e.erro); return; }
+    let statusFinal = form.dataset.statusAtual;
+    if (dados.descricao) {
+      const res = await apiFetch(`${API_URL}/atendimentos`, { method: 'POST', body: JSON.stringify(dados) });
+      if (!res) return;
+      if (!res.ok) { const e = await res.json(); alert(e.erro); return; }
+      if (dados.tipo === 'solucao') statusFinal = 'resolvido';
+      else if (statusFinal === 'aberto') statusFinal = 'em_andamento'; // o servidor já move para em andamento
+    }
+    if (statusNovo && statusNovo !== statusFinal) {
+      const res = await apiFetch(`${API_URL}/chamados/${dados.chamado_id}/status`,
+        { method: 'PUT', body: JSON.stringify({ status: statusNovo }) });
+      if (!res) return;
+      if (!res.ok) { const e = await res.json().catch(() => ({})); alert(e.erro || 'Erro ao mudar o status.'); return; }
+      statusFinal = statusNovo;
+    }
 
-    // Recarregar o detalhe do chamado
-    await abrirDetalheChamado(dados.chamado_id);
     loadChamados();
     loadDashboard();
+    if (statusFinal === 'resolvido' || statusFinal === 'fechado') {
+      closeModal(document.getElementById('modal-detalhe-chamado'));
+      return;
+    }
+    // Recarregar o detalhe do chamado
+    await abrirDetalheChamado(dados.chamado_id);
   } catch (err) {
     alert('Erro: ' + err.message);
   }

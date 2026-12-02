@@ -22,6 +22,11 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v9.8', data: '2026-12-02', destaques: [
+      'Chamados (equipe): "Mudar status" agora fica no Registrar Atendimento, ao lado do Tipo e do Tempo',
+      'Para só mudar o status, a descrição não é mais obrigatória',
+      'Ao encerrar com Solução (ou mudar para Resolvido/Fechado), o pop-up fecha e volta para a lista de chamados'
+    ] },
     { versao: 'v9.7', data: '2026-12-02', destaques: [
       'Chamados: botão "Mudar status" no detalhe do chamado, para a equipe e para o cliente no portal (aberto, em andamento, aguardando cliente, resolvido ou fechado)',
       'Cada mudança de status fica no histórico do chamado e avisa o outro lado'

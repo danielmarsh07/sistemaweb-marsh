@@ -4257,10 +4257,22 @@
                 <label>Tempo (min)</label>
                 <input type="number" name="tempo_gasto_minutos" min="0" value="0">
               </div>
+              <!-- Mudar status junto do atendimento; só o status (sem descrição) também vale -->
+              <div class="form-group">
+                <label>Mudar status</label>
+                <select name="status_novo">
+                  <option value="">(manter o atual)</option>
+                  <option value="aberto">Aberto</option>
+                  <option value="em_andamento">Em andamento</option>
+                  <option value="aguardando_cliente">Aguardando cliente</option>
+                  <option value="resolvido">Resolvido</option>
+                  <option value="fechado">Fechado</option>
+                </select>
+              </div>
             </div>
             <div class="form-group">
-              <label>Descrição <span class="obrig" title="Obrigatório">*</span></label>
-              <textarea name="descricao" rows="3" required placeholder="Descreva o atendimento realizado..."></textarea>
+              <label>Descrição <small style="font-weight:normal;color:#64748b">(opcional quando só muda o status)</small></label>
+              <textarea name="descricao" rows="3" placeholder="Descreva o atendimento realizado..."></textarea>
             </div>
             <div class="form-actions">
               <button type="submit" class="btn btn-primary">Registrar Atendimento</button>
