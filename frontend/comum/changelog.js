@@ -22,6 +22,12 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v9.9', data: '2026-12-03', destaques: [
+      'Site: o topo agora diz "PRD só leitura · grava só em DEV, com auditoria" no lugar de "nunca produção"',
+      'Site: seção de segurança ampliada, com proteção de dados sensíveis, auditoria, perfis e a relação com a IA',
+      'Site: novo bloco "Proteção por área" (ABAP e Fiori, Fiscal e DRC, CPI e BTP, RH)',
+      'Site: piloto atualizado para o SAP Rise S/4HANA e texto de LGPD corrigido também na página de conectores'
+    ] },
     { versao: 'v9.8', data: '2026-12-02', destaques: [
       'Chamados (equipe): "Mudar status" agora fica no Registrar Atendimento, ao lado do Tipo e do Tempo',
       'Para só mudar o status, a descrição não é mais obrigatória',

@@ -94,6 +94,10 @@
         </div>
         <ul class="chips" aria-label="Áreas">
           <li>FI · CO</li><li>SD · Fiscal BR</li><li>MM</li><li>CPI</li><li>ABAP + IA</li>
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: areas atendidas pelos perfis/adendos do conector (Fiori, DRC, RH). -->
+          <li>Fiori</li><li>DRC</li><li>RH</li>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
         </ul>
       </div>
       <div class="abertura-marca" aria-hidden="true">
@@ -109,7 +113,13 @@
       <div><strong>15+</strong><span>anos de SAP</span></div>
       <div><strong>50+</strong><span>projetos entregues</span></div>
       <div><strong>IA</strong><span>conectada ao seu SAP</span></div>
+<!-- Begin - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site
       <div><strong>DEV · QAS</strong><span>nunca produção</span></div>
+     End    - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site -->
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: o conector consulta PRD (so leitura, so usuarios autorizados, com log); grava apenas no DEV. -->
+      <div><strong>PRD só leitura</strong><span>grava só em DEV, com auditoria</span></div>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
     </div>
   </section>
 
@@ -163,6 +173,9 @@
           <ul class="lista-check">
             <li><svg><use href="#i-check"/></svg>Licença por máquina, gestão no portal Marsh</li>
             <li><svg><use href="#i-check"/></svg>Abre chamado com a especificação pronta</li>
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
+            <li><svg><use href="#i-check"/></svg>Produção só para consulta, com quem você autorizar</li>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
             <li><svg><use href="#i-arrow"/></svg><a href="/conectores.html">ECC, S/4HANA, Fiori e BTP: ver os conectores</a></li>
           </ul>
         </article>
@@ -262,16 +275,80 @@
     <div class="container">
       <div class="secao-topo">
         <span class="sobretitulo">Segurança e governança</span>
+<!-- Begin - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site
         <h2>A IA não toca a sua produção.</h2>
+     End    - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site -->
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: titulo e subtitulo focados no dado do cliente (a IA le PRD, mas nunca altera). -->
+        <h2>Seus dados continuam seus. A IA nunca altera a sua produção.</h2>
+        <p class="secao-sub">O conector roda na máquina do consultor, fala direto com o seu SAP e passa cada
+          consulta por travas que não dependem da boa vontade de ninguém: nem da IA, nem do consultor.</p>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
       </div>
       <div class="grade-3 grade-seguranca">
+<!-- Begin - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site
         <div class="item revelar"><svg class="icone"><use href="#i-shield"/></svg><div><h3>Só desenvolvimento e qualidade</h3><p>O conector recusa produção e qualquer sistema fora da licença.</p></div></div>
+     End    - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site -->
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: PRD liberado so leitura e so para usuarios da politica de producao. -->
+        <div class="item revelar"><svg class="icone"><use href="#i-shield"/></svg><div><h3>Grava só em desenvolvimento</h3><p>Qualidade e produção são só leitura. Produção, apenas para os usuários que você autorizar; qualquer sistema fora da licença é recusado.</p></div></div>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
         <div class="item revelar"><svg class="icone"><use href="#i-check"/></svg><div><h3>Nada muda sem aprovação</h3><p>Toda alteração mostra o diff antes e só grava com OK explícito.</p></div></div>
         <div class="item revelar"><svg class="icone"><use href="#i-history"/></svg><div><h3>Histórico preservado</h3><p>Código antigo comentado, nunca apagado (padrão DEL/INS).</p></div></div>
         <div class="item revelar"><svg class="icone"><use href="#i-key"/></svg><div><h3>Licença por máquina</h3><p>Ativação, revogação e uso acompanhados no portal Marsh.</p></div></div>
+<!-- Begin - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site
         <div class="item revelar"><svg class="icone"><use href="#i-eye-off"/></svg><div><h3>LGPD</h3><p>Tabelas sensíveis bloqueadas e dados pessoais mascarados; para a Marsh vão só contadores de uso.</p></div></div>
+     End    - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site -->
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: consultas em PRD vao para o log de auditoria do portal, entao "so contadores" deixou de ser exato. -->
+        <div class="item revelar"><svg class="icone"><use href="#i-eye-off"/></svg><div><h3>LGPD</h3><p>Tabelas sensíveis bloqueadas e dados pessoais mascarados. Para a Marsh vão contadores de uso e, em produção, o registro de quem consultou o quê; nunca o conteúdo das tabelas.</p></div></div>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
         <div class="item revelar"><svg class="icone"><use href="#i-lock"/></svg><div><h3>Senhas no cofre do Windows</h3><p>Nunca em arquivo, nunca enviadas à Marsh.</p></div></div>
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: travas tecnicas do conector (config.py / adt.py / politica_producao.json) explicadas ao cliente. -->
+        <div class="item revelar"><svg class="icone"><use href="#i-search"/></svg><div><h3>Sistema confirmado antes da senha</h3><p>O conector confere no próprio servidor SAP qual ambiente está do outro lado antes de enviar qualquer credencial. Não há como apontar para outro sistema.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-queue"/></svg><div><h3>Só consulta, com limite</h3><p>Leitura de dados apenas por SELECT, até 200 linhas por consulta. Nada de exportar tabelas inteiras.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-key"/></svg><div><h3>Senhas e chaves do SAP fora de alcance</h3><p>Usuários e senhas (USR02), destinos RFC, certificados e o cofre seguro do SAP ficam bloqueados, inclusive em subconsulta. A SM59 aparece sem senha.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-briefcase"/></svg><div><h3>Acesso por perfil</h3><p>ABAP e Fiori gravam só em DEV; funcional, Fiori e Basis só leem. O perfil vem na licença assinada, não numa configuração que o usuário possa mudar.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-history"/></svg><div><h3>Auditoria completa</h3><p>Toda leitura e toda gravação ficam no log da máquina. Consultas em produção também ficam no seu portal: quem, quando, o quê e quantas linhas.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-check"/></svg><div><h3>Licença e atualização assinadas</h3><p>Licença e cada versão nova do conector são assinadas digitalmente pela Marsh. Revogou no portal, a máquina perde o acesso na próxima validação.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-sparkle"/></svg><div><h3>Seus dados e a IA</h3><p>A IA só recebe o que o consultor consulta, já mascarado. Recomendamos o Claude em plano comercial (Team, Enterprise ou API), em que a Anthropic não usa seus dados para treinar modelos.</p></div></div>
+        <div class="item revelar"><svg class="icone"><use href="#i-doc"/></svg><div><h3>Combinado em contrato</h3><p>Sistemas, perfis, usuários de produção e adendos ficam definidos no contrato e visíveis no portal Marsh.</p></div></div>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
       </div>
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: protecao explicada por area (ABAP/Fiori, Fiscal/DRC, CPI/BTP, RH), usando os cartoes ja existentes. -->
+      <div class="secao-topo" style="margin-top:56px">
+        <span class="sobretitulo">Proteção por área</span>
+        <h2>Cada área com o acesso que precisa, e só ele.</h2>
+      </div>
+      <div class="grade-4">
+        <article class="cartao revelar">
+          <svg class="icone"><use href="#i-code"/></svg>
+          <h3>ABAP e Fiori</h3>
+          <p>Lê fonte, classes, enhancements e dumps. Grava só objetos Z/Y no DEV, com request, diff aprovado e o
+            código antigo preservado. Debug e execução são adendo, liberados só fora de produção.</p>
+        </article>
+        <article class="cartao revelar">
+          <svg class="icone"><use href="#i-doc"/></svg>
+          <h3>Fiscal Brasil e DRC</h3>
+          <p>NF-e, NFS-e, CT-e e a troca do GRC pelo DRC analisados no seu ambiente, do ECC ao SAP Rise
+            S/4HANA. CPF, telefone, e-mail e conta bancária de parceiros saem mascarados.</p>
+        </article>
+        <article class="cartao revelar">
+          <svg class="icone"><use href="#i-plug"/></svg>
+          <h3>CPI e BTP</h3>
+          <p>Mensagens, erros, certificados e versões dos iFlows, com CPF e e-mail mascarados no payload.
+            O tenant de produção é sempre só leitura. Adendo próprio na licença.</p>
+        </article>
+        <article class="cartao revelar">
+          <svg class="icone"><use href="#i-lock"/></svg>
+          <h3>RH</h3>
+          <p>Infotipos de RH ficam fechados por padrão e abrem só com o adendo de RH. Mesmo com ele, folha de
+            pagamento continua bloqueada e CPF, PIS, CTPS, endereço e banco seguem mascarados.</p>
+        </article>
+      </div>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
     </div>
   </section>
 
@@ -323,7 +400,13 @@
       <svg class="icone icone-grande"><use href="#i-ship"/></svg>
       <div>
         <span class="sobretitulo">Em uso real</span>
+<!-- Begin - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site
         <h2>Em piloto num terminal portuário / logística, em SAP ECC.</h2>
+     End    - DEL - Daniel Lopes - 20261203 - Seguranca de dados no site -->
+<!-- Begin - INS - Daniel Lopes - 20261203 - Seguranca de dados no site
+     Novo: o piloto acompanhou a migracao do ECC para o SAP Rise S/4HANA. -->
+        <h2>Em uso num terminal portuário / logística, do SAP ECC ao SAP Rise S/4HANA.</h2>
+<!-- End    - INS - Daniel Lopes - 20261203 - Seguranca de dados no site -->
         <p>O Conector SAP e a fábrica com IA apoiam consultores funcionais e o time ABAP no dia a dia —
           da análise do programa Z ao chamado com a especificação pronta.</p>
       </div>
