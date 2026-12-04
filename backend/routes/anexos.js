@@ -3,26 +3,17 @@ const router = express.Router();
 const multer = require('multer');
 const pool = require('../db');
 const storage = require('../services/storage');
+const { tipoDoAnexo, extensao, LEGENDA_TIPOS } = require('../services/tipos-anexo');
 
-// Limite e tipos permitidos
+// Limite de tamanho. Os tipos aceitos ficam em services/tipos-anexo.js e são decididos pela extensão:
+// o tipo que o navegador informa varia com a máquina (PDF como octet-stream no Windows, HEIC no iPhone).
 const MAX_MB = parseInt(process.env.ANEXO_MAX_MB || '10', 10);
-const TIPOS_PERMITIDOS = new Set([
-  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
-  'application/pdf',
-  'application/zip', 'application/x-zip-compressed',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-powerpoint',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'text/plain', 'text/csv', 'text/x-log',
-  'application/json'
-]);
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_MB * 1024 * 1024 }
+  limits: { fileSize: MAX_MB * 1024 * 1024, files: 1 },
+  // O navegador manda o nome do arquivo em UTF-8; o padrão do multer (latin1) estragava acentos ("RelatÃ³rio.pdf")
+  defParamCharset: 'utf8'
 });
 
 // Middleware: valida que o chamado pertence à empresa (e ao cliente, se for cliente)
@@ -50,6 +41,7 @@ router.post('/:chamadoId/anexos', checarChamado, (req, res) => {
 
   upload.single('arquivo')(req, res, async (err) => {
     if (err) {
+      console.warn(`[anexos] chamado ${req.params.chamadoId}: upload recusado (${err.code || err.message})`);
       if (err.code === 'LIMIT_FILE_SIZE') {
         return res.status(413).json({ erro: `Arquivo maior que ${MAX_MB} MB` });
       }
@@ -57,16 +49,23 @@ router.post('/:chamadoId/anexos', checarChamado, (req, res) => {
     }
     if (!req.file) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
 
-    if (!TIPOS_PERMITIDOS.has(req.file.mimetype)) {
-      return res.status(400).json({ erro: `Tipo de arquivo não permitido: ${req.file.mimetype}` });
+    const nome = String(req.file.originalname || 'arquivo').replace(/[\\/]/g, '_').slice(-200);
+    const mime = tipoDoAnexo(nome, req.file.mimetype);
+    if (!mime) {
+      // Sem o nome (pode ter dado pessoal): extensão e tipo do navegador bastam para ver o que foi barrado
+      console.warn(`[anexos] chamado ${req.params.chamadoId}: tipo recusado (extensão "${extensao(nome) || '-'}", navegador "${req.file.mimetype || '-'}")`);
+      const ext = extensao(nome);
+      return res.status(400).json({
+        erro: `Tipo de arquivo não aceito${ext ? ` (.${ext})` : ''}. Aceitos: ${LEGENDA_TIPOS}.`
+      });
     }
 
     try {
       const key = await storage.upload({
         chamadoId: req.params.chamadoId,
-        nomeOriginal: req.file.originalname,
+        nomeOriginal: nome,
         buffer: req.file.buffer,
-        mimeType: req.file.mimetype
+        mimeType: mime
       });
 
       const result = await pool.query(
@@ -74,12 +73,13 @@ router.post('/:chamadoId/anexos', checarChamado, (req, res) => {
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, nome_original, tamanho_bytes, mime_type, data_upload`,
         [
           req.params.chamadoId, req.usuario.empresa_id || 1, req.usuario.id,
-          req.file.originalname, key, req.file.size, req.file.mimetype
+          nome, key, req.file.size, mime
         ]
       );
 
       res.status(201).json({ mensagem: 'Anexo enviado!', anexo: result.rows[0] });
     } catch (e) {
+      console.error(`[anexos] chamado ${req.params.chamadoId}: falha ao salvar (${e.message})`);
       res.status(500).json({ erro: 'Falha ao salvar anexo', detalhe: e.message });
     }
   });

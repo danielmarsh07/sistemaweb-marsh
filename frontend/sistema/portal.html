@@ -748,6 +748,26 @@
       line-height: 1;
     }
     .arquivos-pendentes li .remover:hover { color: var(--red); }
+    /* Anexo que falhou ao enviar: borda vermelha e o motivo embaixo do nome */
+    .arquivos-pendentes li.com-erro { border-color: var(--red); }
+    .arquivos-pendentes li.com-erro .nome { white-space: normal; }
+    .arquivos-pendentes .erro-envio { display: block; color: var(--red); font-size: 0.72rem; margin-top: 2px; }
+    .upload-progresso.com-falha { color: var(--red); }
+    .btn-concluir-sem-anexos {
+      display: block;
+      width: 100%;
+      margin-top: 8px;
+      padding: 9px;
+      background: transparent;
+      border: 1px solid var(--grey-200);
+      border-radius: 8px;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .btn-concluir-sem-anexos:hover { border-color: var(--grey-400); }
+    /* Botão "Enviar anexo" do detalhe enquanto envia */
+    .btn-upload.enviando { opacity: 0.6; pointer-events: none; cursor: progress; }
 
     .upload-progresso {
       margin: 10px 0;
@@ -1516,6 +1536,35 @@
       border: 1px solid var(--border);
       color: var(--text-main);
     }
+    /* Área de anexos do "Abrir chamado" nos temas claros: o estilo base (escuro) deixava o nome do arquivo ilegível */
+    :root[data-theme="light"] .dropzone,
+    :root[data-theme="enterprise"] .dropzone,
+    :root[data-theme="sereno"] .dropzone {
+      background: var(--bg-subtle, #f8fafc);
+      border-color: var(--border-strong, var(--border));
+    }
+    :root[data-theme="light"] .dropzone-prompt,
+    :root[data-theme="enterprise"] .dropzone-prompt,
+    :root[data-theme="sereno"] .dropzone-prompt { color: var(--text-secondary); }
+    :root[data-theme="light"] .dropzone-prompt small,
+    :root[data-theme="enterprise"] .dropzone-prompt small,
+    :root[data-theme="sereno"] .dropzone-prompt small { color: var(--text-muted); }
+    :root[data-theme="light"] .arquivos-pendentes li,
+    :root[data-theme="enterprise"] .arquivos-pendentes li,
+    :root[data-theme="sereno"] .arquivos-pendentes li {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      color: var(--text-main);
+    }
+    :root[data-theme="light"] .arquivos-pendentes li.com-erro,
+    :root[data-theme="enterprise"] .arquivos-pendentes li.com-erro,
+    :root[data-theme="sereno"] .arquivos-pendentes li.com-erro { border-color: #dc2626; }
+    :root[data-theme="light"] .arquivos-pendentes .erro-envio,
+    :root[data-theme="enterprise"] .arquivos-pendentes .erro-envio,
+    :root[data-theme="sereno"] .arquivos-pendentes .erro-envio,
+    :root[data-theme="light"] .upload-progresso.com-falha,
+    :root[data-theme="enterprise"] .upload-progresso.com-falha,
+    :root[data-theme="sereno"] .upload-progresso.com-falha { color: #b91c1c; }
     :root[data-theme="sereno"] .form-group input,
     :root[data-theme="sereno"] .form-group select,
     :root[data-theme="sereno"] .form-group textarea,
@@ -2097,7 +2146,7 @@
     <div class="modal-box">
       <div class="modal-top">
         <h3>Abrir chamado SAP</h3>
-        <button class="btn-fechar" onclick="fecharModal('modal-novo-chamado')">&times;</button>
+        <button class="btn-fechar" onclick="fecharModalNovoChamado()">&times;</button>
       </div>
       <div class="modal-body">
         <!-- Servidores = sistemas SAP das licenças ativas do Conector do cliente (GET /api/chamados/sistemas-sap) -->
@@ -2154,10 +2203,11 @@
           <div class="form-group">
             <label>Anexos</label>
             <div class="dropzone" id="dropzone-novo">
-              <input type="file" id="file-input-novo" multiple hidden>
+              <input type="file" id="file-input-novo" multiple hidden
+                accept=".png,.jpg,.jpeg,.jfif,.gif,.webp,.bmp,.svg,.heic,.heif,.tif,.tiff,.pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ppt,.pptx,.txt,.log,.csv,.md,.json,.xml,.msg,.eml,.zip,.rar,.7z">
               <div class="dropzone-prompt" onclick="document.getElementById('file-input-novo').click()">
                 <strong>📎 Clique aqui</strong> ou arraste arquivos
-                <small>Imagens, PDFs, planilhas, ZIPs · até 10 MB cada</small>
+                <small>Imagens (inclusive foto do celular), PDF, Word, Excel, XML, TXT/LOG, e-mail do Outlook e ZIP · até 10 MB cada</small>
               </div>
               <ul class="arquivos-pendentes" id="lista-pendentes"></ul>
             </div>
@@ -2169,6 +2219,9 @@
           </div>
 
           <button type="submit" class="btn-salvar" id="btn-abrir-chamado">Abrir Chamado</button>
+          <!-- Só aparece quando o chamado já foi aberto e algum anexo falhou -->
+          <button type="button" class="btn-concluir-sem-anexos" id="btn-concluir-sem-anexos" style="display:none"
+            onclick="concluirNovoChamado()">Concluir sem esses anexos</button>
         </form>
       </div>
     </div>

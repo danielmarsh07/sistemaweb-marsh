@@ -22,6 +22,13 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.0', data: '2026-12-04', destaques: [
+      'Anexos do chamado no portal: PDF e planilha que o Windows não reconhecia, foto do iPhone (HEIC), XML de nota, e-mail do Outlook (MSG/EML), LOG, RAR e 7Z agora são aceitos',
+      'Se um anexo falhar ao abrir o chamado, a janela continua aberta mostrando o motivo: dá para trocar o arquivo e tentar de novo no mesmo chamado, sem abrir outro, ou concluir sem ele',
+      'Arquivo de tipo não aceito ou maior que 10 MB é avisado na hora em que é escolhido',
+      'No detalhe do chamado dá para enviar vários anexos de uma vez, com aviso de "Enviando..." e do que não foi',
+      'Nome de anexo com acento aparece certo (antes saía "RelatÃ³rio") e a lista de anexos ficou legível nos temas claros'
+    ] },
     { versao: 'v9.9', data: '2026-12-03', destaques: [
       'Site: o topo agora diz "PRD só leitura · grava só em DEV, com auditoria" no lugar de "nunca produção"',
       'Site: seção de segurança ampliada, com proteção de dados sensíveis, auditoria, perfis e a relação com a IA',

@@ -28,6 +28,7 @@ Roteiros que exercitam a API de ponta a ponta contra o **banco local (Docker)**.
    node testes/licencas-ativacao.js               # licenças do conector: ativação por máquina, limite, revogação, conexões, download
    node testes/contratos-conector.js              # contratos por vagas: gestor, perfis/trilhas, aluno restrito, SIDs, liberar/suspender
    node testes/certificacao-conector.js           # certificado + licença por pessoa + instalador com licenca.json (cifra, chave de licença e s3mock)
+   node testes/chamados-anexos-portal.js          # anexos do chamado pelo portal: tipo pela extensão (PDF octet-stream, HEIC, XML, MSG, LOG), nome com acento, recusas (.exe, >10 MB, outra empresa); precisa do s3mock (ver marketing)
    node testes/chamados-conector.js               # chamados abertos pelo conector: abrir/listar, recusas, limite/h, aprovação do gestor, .md, fila
    node testes/fluxo-fase0.js                     # fluxo novo fase 0: isolamento, sessão revogada na hora, webhook repetido, NFS-e sem regredir, vagas/contrato sem corrida, CPF/CNPJ único, auditoria
    node testes/fluxo-fase1.js                     # fluxo novo fase 1: vários contratos por cliente, mensal × anual, rascunhos manuais/automáticos sem duplicar, histórico, reajuste, cobrança do Conector, proposta → contrato

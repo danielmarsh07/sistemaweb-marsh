@@ -572,7 +572,8 @@ router.get('/:id', async (req, res) => {
         data_upload: a.data_upload,
         enviado_por_nome: a.enviado_por_nome
       };
-      const ehImagem = a.mime_type && a.mime_type.startsWith('image/');
+      // HEIC/HEIF (foto do iPhone) e TIFF o Chrome/Edge não exibem: vão para a lista com "Baixar", sem miniatura
+      const ehImagem = a.mime_type && a.mime_type.startsWith('image/') && !/^image\/(heic|heif|tiff)$/.test(a.mime_type);
       if (ehImagem && storage.disponivel) {
         try {
           out.preview_url = await storage.getDownloadUrl(a.storage_key);

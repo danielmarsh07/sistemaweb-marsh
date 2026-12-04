@@ -980,11 +980,11 @@ function renderAnexos(ch) {
       ${anexos.length === 0 ? '<p class="sem-anexos">Nenhum anexo neste chamado.</p>' : ''}
 
       ${concluido ? '' : `
-        <label class="btn-upload">
-          + Enviar anexo
-          <input type="file" id="upload-anexo-portal" hidden onchange="enviarAnexoPortal(${ch.id}, this)">
+        <label class="btn-upload" id="btn-upload-portal">
+          <span class="btn-upload-texto">+ Enviar anexo</span>
+          <input type="file" id="upload-anexo-portal" multiple hidden accept="${ACCEPT_ANEXO}" onchange="enviarAnexoPortal(${ch.id}, this)">
         </label>
-        <small class="upload-hint">Imagens, PDFs, docs, planilhas, ZIP. Máx 10 MB.</small>
+        <small class="upload-hint">${DICA_ANEXO}</small>
       `}
     </div>
   `;
@@ -1041,31 +1041,88 @@ function formatarTamanho(bytes) {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
+// ===== ANEXOS: regras comuns ao detalhe e à abertura do chamado =====
+// Extensões aceitas. O servidor confere de novo (backend/services/tipos-anexo.js) e é ele quem decide;
+// aqui é só para avisar na hora, antes de enviar.
+const EXTENSOES_ANEXO = ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp', 'svg', 'heic', 'heif', 'tif', 'tiff',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ppt', 'pptx', 'txt', 'log', 'csv', 'md', 'json', 'xml',
+  'msg', 'eml', 'zip', 'rar', '7z'];
+const ACCEPT_ANEXO = EXTENSOES_ANEXO.map(e => '.' + e).join(',');
+const ANEXO_MAX_BYTES = 10 * 1024 * 1024;
+const DICA_ANEXO = 'Imagens (inclusive foto do celular), PDF, Word, Excel, XML, TXT/LOG, e-mail do Outlook e ZIP · até 10 MB cada';
+
+// Motivo para recusar o arquivo antes de enviar, ou null se estiver ok
+function problemaNoArquivo(arq) {
+  if (arq.size > ANEXO_MAX_BYTES) return 'tem mais de 10 MB';
+  if (arq.size === 0) return 'está vazio (se estiver no OneDrive/Google Drive, baixe para o computador antes)';
+  const m = /\.([a-z0-9]{1,5})$/i.exec(arq.name || '');
+  if (m && !EXTENSOES_ANEXO.includes(m[1].toLowerCase())) return `é do tipo .${m[1].toLowerCase()}, que não é aceito`;
+  return null;
+}
+
+// Envia UM arquivo ao chamado. Não mostra nada: devolve { ok } ou { ok: false, erro, sessaoExpirada }
+// e quem chamou decide como avisar o usuário.
+async function enviarArquivoChamado(chamadoId, arquivo) {
+  const fd = new FormData();
+  fd.append('arquivo', arquivo);
+  let r;
+  try {
+    r = await fetch(`${API}/chamados/${chamadoId}/anexos`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+      body: fd
+    });
+  } catch {
+    // Queda de conexão, ou o navegador não conseguiu ler o arquivo (ex.: arquivo só na nuvem do OneDrive)
+    return { ok: false, erro: 'não foi possível enviar: a conexão caiu ou o arquivo não pôde ser lido. Confira e tente de novo.' };
+  }
+  if (r.status === 401) {
+    return { ok: false, sessaoExpirada: true, erro: 'sua sessão expirou. Entre de novo no portal e anexe pelo detalhe do chamado.' };
+  }
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    return { ok: false, erro: e.erro || (r.status === 413 ? 'arquivo maior que 10 MB' : `o servidor recusou (erro ${r.status})`) };
+  }
+  return { ok: true };
+}
+
+// Anexo pelo detalhe do chamado: aceita vários arquivos, mostra "Enviando..." e avisa o que falhou
 async function enviarAnexoPortal(chamadoId, input) {
-  if (!input.files || !input.files[0]) return;
-  const arquivo = input.files[0];
-  if (arquivo.size > 10 * 1024 * 1024) {
-    alert('Arquivo maior que 10 MB.');
-    input.value = '';
-    return;
-  }
-
-  const formData = new FormData();
-  formData.append('arquivo', arquivo);
-
-  const res = await fetch(`${API}/chamados/${chamadoId}/anexos`, {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${token}` },
-    body: formData
-  });
-
+  const arquivos = Array.from(input.files || []);
   input.value = '';
-  if (!res.ok) {
-    const e = await res.json().catch(() => ({}));
-    alert(e.erro || 'Erro ao enviar anexo.');
-    return;
+  if (!arquivos.length) return;
+
+  const falhas = [];
+  const validos = [];
+  for (const arq of arquivos) {
+    const problema = problemaNoArquivo(arq);
+    if (problema) falhas.push(`"${arq.name}" ${problema}.`);
+    else validos.push(arq);
   }
-  await abrirDetalhe(chamadoId);
+
+  const label = document.getElementById('btn-upload-portal');
+  const texto = label && label.querySelector('.btn-upload-texto');
+  if (label) { label.classList.add('enviando'); input.disabled = true; }
+
+  let enviados = 0;
+  let sessaoExpirada = false;
+  for (let i = 0; i < validos.length; i++) {
+    if (texto) texto.textContent = validos.length > 1 ? `Enviando ${i + 1} de ${validos.length}...` : 'Enviando...';
+    const r = await enviarArquivoChamado(chamadoId, validos[i]);
+    if (r.ok) { enviados++; continue; }
+    falhas.push(`"${validos[i].name}": ${r.erro}`);
+    if (r.sessaoExpirada) { sessaoExpirada = true; break; }
+  }
+
+  if (label) { label.classList.remove('enviando'); input.disabled = false; }
+  if (texto) texto.textContent = '+ Enviar anexo';
+
+  if (falhas.length) {
+    const cabecalho = enviados ? `${enviados} anexo(s) enviado(s), mas estes não foram:` : 'Não foi possível anexar:';
+    alert(`${cabecalho}\n\n${falhas.join('\n')}`);
+  }
+  if (sessaoExpirada) { sair(); return; }
+  if (enviados) await abrirDetalhe(chamadoId);
 }
 
 async function baixarAnexoPortal(chamadoId, anexoId) {
@@ -1287,6 +1344,9 @@ async function enviarComentario(e) {
 
 // ===== NOVO CHAMADO =====
 let arquivosPendentes = []; // arquivos selecionados antes da criação do chamado
+let errosPendentes = new Map(); // arquivo -> motivo da última falha de envio (mostrado na lista)
+let chamadoNovoCriado = null; // chamado já aberto nesta janela: nova tentativa só reenvia os anexos, não abre outro
+let enviandoAnexosNovo = false; // enquanto envia, a janela não fecha
 
 // Recarrega os servidores a cada abertura: servidor novo cadastrado na licença aparece sem atualizar o portal
 async function abrirModalNovoChamado() {
@@ -1294,9 +1354,39 @@ async function abrirModalNovoChamado() {
   await carregarSistemasSap();
   renderServidoresChamado();
   arquivosPendentes = [];
+  errosPendentes = new Map();
+  chamadoNovoCriado = null;
+  travarCamposNovoChamado(false);
   renderListaPendentes();
   document.getElementById('upload-progresso').style.display = 'none';
+  document.getElementById('upload-progresso').classList.remove('com-falha');
+  document.getElementById('progress-fill').style.width = '0%';
+  document.getElementById('btn-concluir-sem-anexos').style.display = 'none';
+  const btn = document.getElementById('btn-abrir-chamado');
+  btn.disabled = false;
+  btn.textContent = 'Abrir Chamado';
   abrirModal('modal-novo-chamado');
+}
+
+// Depois que o chamado foi criado, os campos ficam travados: a tela passa a servir só para reenviar anexos
+function travarCamposNovoChamado(travar) {
+  document.querySelectorAll('#form-novo-chamado fieldset.nc-bloco').forEach(f => { f.disabled = travar; });
+}
+
+// X e clique fora da janela: com o chamado já aberto, fecha e atualiza a lista; durante o envio, não fecha
+function fecharModalNovoChamado() {
+  if (enviandoAnexosNovo) return;
+  if (chamadoNovoCriado) { concluirNovoChamado(); return; }
+  fecharModal('modal-novo-chamado');
+}
+
+async function concluirNovoChamado() {
+  chamadoNovoCriado = null;
+  arquivosPendentes = [];
+  errosPendentes = new Map();
+  travarCamposNovoChamado(false);
+  fecharModal('modal-novo-chamado');
+  await carregarChamados();
 }
 
 function inicializarDropzone() {
@@ -1322,37 +1412,49 @@ function inicializarDropzone() {
 }
 
 function adicionarArquivos(arquivos) {
+  const recusados = [];
   for (const arq of arquivos) {
-    if (arq.size > 10 * 1024 * 1024) {
-      alert(`"${arq.name}" tem mais de 10 MB e foi ignorado.`);
-      continue;
-    }
+    const problema = problemaNoArquivo(arq);
+    if (problema) { recusados.push(`"${arq.name}" ${problema}.`); continue; }
     arquivosPendentes.push(arq);
   }
   renderListaPendentes();
+  if (recusados.length) alert(`Arquivo(s) não incluído(s):\n\n${recusados.join('\n')}`);
 }
 
 function renderListaPendentes() {
   const ul = document.getElementById('lista-pendentes');
   if (!ul) return;
-  ul.innerHTML = arquivosPendentes.map((a, i) => `
-    <li>
+  ul.innerHTML = arquivosPendentes.map((a, i) => {
+    const erro = errosPendentes.get(a);
+    return `
+    <li class="${erro ? 'com-erro' : ''}">
       <span>${iconeAnexo(a.type)}</span>
-      <span class="nome" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>
+      <span class="nome" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}
+        ${erro ? `<small class="erro-envio">Não enviado: ${escapeHtml(erro)}</small>` : ''}</span>
       <span class="tamanho">${formatarTamanho(a.size)}</span>
       <button type="button" class="remover" onclick="removerPendente(${i})" title="Remover">×</button>
-    </li>
-  `).join('');
+    </li>`;
+  }).join('');
 }
 
 function removerPendente(i) {
+  errosPendentes.delete(arquivosPendentes[i]);
   arquivosPendentes.splice(i, 1);
   renderListaPendentes();
 }
 
 async function salvarNovoChamado(e) {
   e.preventDefault();
+  if (enviandoAnexosNovo) return;
   const form = e.target;
+  const btn = document.getElementById('btn-abrir-chamado');
+
+  // Chamado já aberto nesta janela (algum anexo falhou antes): só reenvia os anexos, sem abrir outro chamado
+  if (chamadoNovoCriado) {
+    await enviarAnexosNovoChamado();
+    return;
+  }
 
   // A transação/programa vai no começo da descrição, para quem atende ver de cara onde olhar no SAP
   const transacao = form.transacao.value.trim();
@@ -1367,58 +1469,89 @@ async function salvarNovoChamado(e) {
     // cliente_id é inserido automaticamente pelo backend via usuario.cliente_id
   };
 
-  const btn = document.getElementById('btn-abrir-chamado');
   btn.disabled = true;
   btn.textContent = 'Abrindo chamado...';
 
-  const res = await apiFetch(`${API}/chamados`, {
-    method: 'POST',
-    body: JSON.stringify(dados)
-  });
+  let res;
+  try {
+    res = await apiFetch(`${API}/chamados`, {
+      method: 'POST',
+      body: JSON.stringify(dados)
+    });
+  } catch {
+    res = undefined; // sem conexão: cai no aviso abaixo
+  }
+  if (res === null) return; // sessão expirada: apiFetch já levou ao login
 
   if (!res || !res.ok) {
     btn.disabled = false;
     btn.textContent = 'Abrir Chamado';
-    const err = res ? await res.json() : {};
-    alert(err.erro || 'Erro ao abrir chamado. Tente novamente.');
+    const err = res ? await res.json().catch(() => ({})) : {};
+    alert(err.erro || 'Erro ao abrir chamado. Confira a conexão e tente novamente.');
     return;
   }
 
   const { chamado } = await res.json();
+  chamadoNovoCriado = chamado;
+  travarCamposNovoChamado(true);
+  await enviarAnexosNovoChamado();
+}
 
-  // Upload sequencial dos anexos pendentes
-  if (arquivosPendentes.length > 0) {
-    const progresso = document.getElementById('upload-progresso');
-    const fill = document.getElementById('progress-fill');
-    const status = document.getElementById('upload-status');
-    progresso.style.display = 'block';
+// Envia, um por um, os anexos que ainda estão na lista. O que foi enviado sai da lista; o que falhou fica,
+// com o motivo, e a janela continua aberta para tentar de novo (no mesmo chamado) ou concluir sem eles.
+async function enviarAnexosNovoChamado() {
+  const btn = document.getElementById('btn-abrir-chamado');
+  const progresso = document.getElementById('upload-progresso');
+  const fill = document.getElementById('progress-fill');
+  const status = document.getElementById('upload-status');
+  const btnConcluir = document.getElementById('btn-concluir-sem-anexos');
+  const id = chamadoNovoCriado.id;
 
-    for (let i = 0; i < arquivosPendentes.length; i++) {
-      status.textContent = `Enviando anexo ${i + 1} de ${arquivosPendentes.length}: ${arquivosPendentes[i].name}`;
-      const fd = new FormData();
-      fd.append('arquivo', arquivosPendentes[i]);
-      try {
-        const r = await fetch(`${API}/chamados/${chamado.id}/anexos`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
-          body: fd
-        });
-        if (!r.ok) {
-          const e = await r.json().catch(() => ({}));
-          alert(`Falha ao enviar "${arquivosPendentes[i].name}": ${e.erro || 'erro desconhecido'}`);
-        }
-      } catch (err) {
-        alert(`Falha ao enviar "${arquivosPendentes[i].name}": ${err.message}`);
-      }
-      fill.style.width = `${((i + 1) / arquivosPendentes.length) * 100}%`;
+  if (arquivosPendentes.length === 0) { await concluirNovoChamado(); return; }
+
+  enviandoAnexosNovo = true;
+  btn.disabled = true;
+  btnConcluir.style.display = 'none';
+  progresso.style.display = 'block';
+  progresso.classList.remove('com-falha');
+  fill.style.width = '0%';
+  progresso.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  const fila = arquivosPendentes.slice();
+  const falharam = [];
+  let sessaoExpirada = false;
+  for (let i = 0; i < fila.length; i++) {
+    btn.textContent = `Enviando anexo ${i + 1} de ${fila.length}...`;
+    status.textContent = `Chamado #${id} aberto. Enviando anexo ${i + 1} de ${fila.length}: ${fila[i].name}`;
+    const r = sessaoExpirada ? { ok: false, erro: 'sessão expirada' } : await enviarArquivoChamado(id, fila[i]);
+    if (r.ok) errosPendentes.delete(fila[i]);
+    else {
+      errosPendentes.set(fila[i], r.erro);
+      falharam.push(fila[i]);
+      if (r.sessaoExpirada) sessaoExpirada = true;
     }
+    fill.style.width = `${((i + 1) / fila.length) * 100}%`;
+  }
+  enviandoAnexosNovo = false;
+
+  if (falharam.length === 0) { await concluirNovoChamado(); return; }
+
+  if (sessaoExpirada) {
+    alert(`O chamado #${id} foi aberto, mas sua sessão expirou antes de enviar os anexos. Entre de novo no portal e anexe pelo detalhe do chamado.`);
+    sair();
+    return;
   }
 
+  arquivosPendentes = falharam;
+  renderListaPendentes();
+  progresso.classList.add('com-falha');
+  status.textContent = `Chamado #${id} aberto, mas ${falharam.length} anexo(s) não foram enviados. ` +
+    'Veja o motivo na lista acima: remova ou troque o arquivo e tente de novo, ou conclua sem eles.';
   btn.disabled = false;
-  btn.textContent = 'Abrir Chamado';
-  arquivosPendentes = [];
-  fecharModal('modal-novo-chamado');
-  await carregarChamados();
+  btn.textContent = 'Tentar enviar os anexos de novo';
+  btnConcluir.style.display = 'block';
+  // O aviso fica no pé da janela: rola até a lista para o usuário ver o que falhou
+  document.getElementById('dropzone-novo').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ===== TREINAMENTOS =====
@@ -1751,7 +1884,10 @@ function fecharModal(id) {
 // Fechar clicando fora
 document.querySelectorAll('.modal-overlay').forEach(m => {
   m.addEventListener('click', e => {
-    if (e.target === m) m.classList.remove('show');
+    if (e.target !== m) return;
+    // Novo chamado tem regra própria: não fecha durante o envio e, com o chamado já aberto, atualiza a lista
+    if (m.id === 'modal-novo-chamado') fecharModalNovoChamado();
+    else m.classList.remove('show');
   });
 });
 
