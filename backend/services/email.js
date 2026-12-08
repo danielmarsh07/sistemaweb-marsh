@@ -305,6 +305,7 @@ async function notificarNovoAtendimento({ atendimento, chamado, remetente_tipo, 
 
     <div style="background:#f8fafc;border-radius:10px;padding:20px;margin-bottom:24px;border-left:4px solid #0ea5e9">
       <p style="margin:0 0 8px;font-size:14px;font-weight:700;color:#0f172a">${esc(chamado.titulo)}</p>
+      ${atendimento.status_novo ? `<p style="margin:0 0 10px">${badgeStatus(atendimento.status_anterior)} &rarr; ${badgeStatus(atendimento.status_novo)}</p>` : ''}
       <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;white-space:pre-line">${esc(atendimento.descricao)}</p>
     </div>
 

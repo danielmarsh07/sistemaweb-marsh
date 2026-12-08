@@ -22,6 +22,17 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.2', data: '2026-12-08', destaques: [
+      'Registrar Atendimento com um campo só, "Ação": Comentário mantém o status; Em andamento, Aguardando cliente, Voltar para aberto, Resolvido e Fechado mudam o status, com descrição opcional',
+      'Saíram os tipos "Contato com cliente" e "Escalamento" (escalar é trocar o responsável); o histórico antigo continua aparecendo como era',
+      'Um registro só por atendimento: a timeline mostra a troca de status no próprio item (ex.: Em andamento → Resolvido) e o solicitante recebe um e-mail só',
+      'Ivy e Conector SAP do administrador: registram andamento e mudam o status de qualquer chamado, inclusive os abertos pelo cliente, avisando só o solicitante'
+    ] },
+    { versao: 'v10.1', data: '2026-12-04', destaques: [
+      'Chamados da equipe: se um anexo falhar no Novo Chamado, a janela continua aberta com o motivo, para trocar o arquivo e tentar de novo no mesmo chamado ou concluir sem ele',
+      'Chamados da equipe: arquivo de tipo não aceito ou maior que 10 MB é avisado na hora de escolher, e o detalhe do chamado aceita vários anexos de uma vez, com aviso de "Enviando..."',
+      'Lista de anexos do Novo Chamado legível no tema claro'
+    ] },
     { versao: 'v10.0', data: '2026-12-04', destaques: [
       'Anexos do chamado no portal: PDF e planilha que o Windows não reconhecia, foto do iPhone (HEIC), XML de nota, e-mail do Outlook (MSG/EML), LOG, RAR e 7Z agora são aceitos',
       'Se um anexo falhar ao abrir o chamado, a janela continua aberta mostrando o motivo: dá para trocar o arquivo e tentar de novo no mesmo chamado, sem abrir outro, ou concluir sem ele',

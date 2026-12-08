@@ -160,9 +160,7 @@ function setupEventListeners() {
     document.getElementById('modal-chamado-titulo').textContent = 'Novo Chamado';
     document.getElementById('campo-status-chamado').style.display = 'none';
     document.getElementById('campo-anexos-chamado').style.display = 'block';
-    arquivosPendentesChamado = [];
-    renderListaPendentesChamado();
-    document.getElementById('upload-progresso-chamado').style.display = 'none';
+    limparEstadoNovoChamado();
     await preencherSelectsChamado();
     showModal('#modal-chamado');
   });
@@ -2415,6 +2413,39 @@ function onBuscaChamadosChange() {
 
 // ===== ANEXOS PENDENTES (modal Novo Chamado) =====
 let arquivosPendentesChamado = [];
+let errosPendentesChamado = new Map(); // arquivo -> motivo da última falha de envio (mostrado na lista)
+let chamadoNovoCriadoDash = null; // chamado já criado nesta janela: nova tentativa só reenvia os anexos
+let enviandoAnexosDash = false; // enquanto envia, a janela não fecha
+
+// Janela do Novo Chamado limpa: sem chamado pendente, campos liberados, botões no estado inicial
+function limparEstadoNovoChamado() {
+  arquivosPendentesChamado = [];
+  errosPendentesChamado = new Map();
+  chamadoNovoCriadoDash = null;
+  travarCamposChamadoDash(false);
+  renderListaPendentesChamado();
+  const progresso = document.getElementById('upload-progresso-chamado');
+  progresso.style.display = 'none';
+  progresso.classList.remove('com-falha');
+  document.getElementById('progress-fill-chamado').style.width = '0%';
+  document.getElementById('btn-concluir-sem-anexos-chamado').style.display = 'none';
+  const btn = document.getElementById('btn-salvar-chamado');
+  btn.disabled = false;
+  btn.textContent = 'Salvar Chamado';
+}
+
+// Depois que o chamado foi criado, os campos ficam travados: a janela passa a servir só para reenviar anexos
+function travarCamposChamadoDash(travar) {
+  document.querySelectorAll('#form-chamado input[name], #form-chamado select[name], #form-chamado textarea[name]')
+    .forEach(el => { el.disabled = travar; });
+}
+
+async function concluirNovoChamadoDash() {
+  const tinhaChamado = !!chamadoNovoCriadoDash;
+  limparEstadoNovoChamado();
+  closeModal(document.getElementById('modal-chamado'));
+  if (tinhaChamado) { loadChamados(); loadDashboard(); }
+}
 
 function inicializarDropzoneChamado() {
   const dropzone = document.getElementById('dropzone-chamado');
@@ -2439,34 +2470,44 @@ function inicializarDropzoneChamado() {
 }
 
 function adicionarArquivosChamado(arquivos) {
+  const recusados = [];
   for (const arq of arquivos) {
-    if (arq.size > 10 * 1024 * 1024) {
-      alert(`"${arq.name}" tem mais de 10 MB e foi ignorado.`);
-      continue;
-    }
+    const problema = problemaNoArquivo(arq);
+    if (problema) { recusados.push(`"${arq.name}" ${problema}.`); continue; }
     arquivosPendentesChamado.push(arq);
   }
   renderListaPendentesChamado();
+  if (recusados.length) alert(`Arquivo(s) não incluído(s):\n\n${recusados.join('\n')}`);
 }
 
 function renderListaPendentesChamado() {
   const ul = document.getElementById('lista-pendentes-chamado');
   if (!ul) return;
-  ul.innerHTML = arquivosPendentesChamado.map((a, i) => `
-    <li>
-      <span class="nome" title="${escapeHtml(a.name)}">📎 ${escapeHtml(a.name)}</span>
+  ul.innerHTML = arquivosPendentesChamado.map((a, i) => {
+    const erro = errosPendentesChamado.get(a);
+    return `
+    <li class="${erro ? 'com-erro' : ''}">
+      <span class="nome" title="${escapeHtml(a.name)}">📎 ${escapeHtml(a.name)}
+        ${erro ? `<small class="erro-envio">Não enviado: ${escapeHtml(erro)}</small>` : ''}</span>
       <span class="tamanho">${formatarTamanhoDash(a.size)}</span>
       <button type="button" class="remover" onclick="removerPendenteChamado(${i})" title="Remover">×</button>
-    </li>
-  `).join('');
+    </li>`;
+  }).join('');
 }
 
 function removerPendenteChamado(i) {
+  errosPendentesChamado.delete(arquivosPendentesChamado[i]);
   arquivosPendentesChamado.splice(i, 1);
   renderListaPendentesChamado();
 }
 
 async function salvarChamado() {
+  if (enviandoAnexosDash) return;
+  // Chamado já criado nesta janela (algum anexo falhou antes): só reenvia os anexos, sem criar outro chamado
+  if (!chamadoEmEdicao && chamadoNovoCriadoDash) {
+    await enviarAnexosNovoChamadoDash();
+    return;
+  }
   const form = document.getElementById('form-chamado');
   const dados = {
     titulo: form.titulo.value,
@@ -2493,32 +2534,12 @@ async function salvarChamado() {
 
     const data = await res.json();
 
-    // Se for novo chamado e há anexos pendentes, faz upload sequencial
-    if (!chamadoEmEdicao && data.chamado && arquivosPendentesChamado.length > 0) {
-      const progresso = document.getElementById('upload-progresso-chamado');
-      const fill = document.getElementById('progress-fill-chamado');
-      const status = document.getElementById('upload-status-chamado');
-      progresso.style.display = 'block';
-
-      for (let i = 0; i < arquivosPendentesChamado.length; i++) {
-        status.textContent = `Enviando anexo ${i + 1} de ${arquivosPendentesChamado.length}: ${arquivosPendentesChamado[i].name}`;
-        const fd = new FormData();
-        fd.append('arquivo', arquivosPendentesChamado[i]);
-        try {
-          const r = await fetch(`${API_URL}/chamados/${data.chamado.id}/anexos`, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
-            body: fd
-          });
-          if (!r.ok) {
-            const e = await r.json().catch(() => ({}));
-            alert(`Falha ao enviar "${arquivosPendentesChamado[i].name}": ${e.erro || 'erro'}`);
-          }
-        } catch (err) {
-          alert(`Falha ao enviar "${arquivosPendentesChamado[i].name}": ${err.message}`);
-        }
-        fill.style.width = `${((i + 1) / arquivosPendentesChamado.length) * 100}%`;
-      }
+    // Novo chamado: envia os anexos pendentes; se algum falhar, a janela fica aberta para tentar de novo
+    if (!chamadoEmEdicao && data.chamado) {
+      chamadoNovoCriadoDash = data.chamado;
+      travarCamposChamadoDash(true);
+      await enviarAnexosNovoChamadoDash();
+      return;
     }
 
     arquivosPendentesChamado = [];
@@ -2530,12 +2551,69 @@ async function salvarChamado() {
   }
 }
 
+// Envia, um por um, os anexos que ainda estão na lista. O que foi enviado sai da lista; o que falhou fica,
+// com o motivo, e a janela continua aberta para tentar de novo (no mesmo chamado) ou concluir sem eles.
+async function enviarAnexosNovoChamadoDash() {
+  const btn = document.getElementById('btn-salvar-chamado');
+  const progresso = document.getElementById('upload-progresso-chamado');
+  const fill = document.getElementById('progress-fill-chamado');
+  const status = document.getElementById('upload-status-chamado');
+  const btnConcluir = document.getElementById('btn-concluir-sem-anexos-chamado');
+  const id = chamadoNovoCriadoDash.id;
+
+  if (arquivosPendentesChamado.length === 0) { await concluirNovoChamadoDash(); return; }
+
+  enviandoAnexosDash = true;
+  btn.disabled = true;
+  btnConcluir.style.display = 'none';
+  progresso.style.display = 'block';
+  progresso.classList.remove('com-falha');
+  fill.style.width = '0%';
+  progresso.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  const fila = arquivosPendentesChamado.slice();
+  const falharam = [];
+  let sessaoExpirada = false;
+  for (let i = 0; i < fila.length; i++) {
+    btn.textContent = `Enviando anexo ${i + 1} de ${fila.length}...`;
+    status.textContent = `Chamado #${id} criado. Enviando anexo ${i + 1} de ${fila.length}: ${fila[i].name}`;
+    const r = sessaoExpirada ? { ok: false, erro: 'sessão expirada' } : await enviarArquivoChamado(id, fila[i]);
+    if (r.ok) errosPendentesChamado.delete(fila[i]);
+    else {
+      errosPendentesChamado.set(fila[i], r.erro);
+      falharam.push(fila[i]);
+      if (r.sessaoExpirada) sessaoExpirada = true;
+    }
+    fill.style.width = `${((i + 1) / fila.length) * 100}%`;
+  }
+  enviandoAnexosDash = false;
+
+  if (falharam.length === 0) { await concluirNovoChamadoDash(); return; }
+
+  if (sessaoExpirada) {
+    alert(`O chamado #${id} foi criado, mas a sessão expirou antes de enviar os anexos. Entre de novo e anexe pelo detalhe do chamado.`);
+    logout();
+    return;
+  }
+
+  arquivosPendentesChamado = falharam;
+  renderListaPendentesChamado();
+  progresso.classList.add('com-falha');
+  status.textContent = `Chamado #${id} criado, mas ${falharam.length} anexo(s) não foram enviados. ` +
+    'Veja o motivo na lista acima: remova ou troque o arquivo e tente de novo, ou conclua sem eles.';
+  btn.disabled = false;
+  btn.textContent = 'Tentar enviar os anexos de novo';
+  btnConcluir.style.display = '';
+  document.getElementById('dropzone-chamado').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 async function editarChamado(id) {
   const res = await apiFetch(`${API_URL}/chamados/${id}`);
   if (!res) return;
   const ch = await res.json();
 
   chamadoEmEdicao = id;
+  limparEstadoNovoChamado(); // a janela é a mesma do Novo Chamado: sai sem campos travados nem botões de reenvio
   await preencherSelectsChamado();
 
   const form = document.getElementById('form-chamado');
@@ -2704,11 +2782,11 @@ function renderAnexosDashboard(ch) {
 
     ${anexos.length === 0 ? '<p class="anexos-dash-vazio">Nenhum anexo.</p>' : ''}
 
-    <label class="anexos-dash-upload">
-      + Enviar anexo
-      <input type="file" hidden onchange="enviarAnexoDashboard(${ch.id}, this)">
+    <label class="anexos-dash-upload" id="btn-upload-dash">
+      <span class="btn-upload-texto">+ Enviar anexo</span>
+      <input type="file" id="upload-anexo-dash" multiple hidden accept="${ACCEPT_ANEXO}" onchange="enviarAnexoDashboard(${ch.id}, this)">
     </label>
-    <small class="anexos-dash-hint">Máx 10 MB</small>
+    <small class="anexos-dash-hint">${DICA_ANEXO}</small>
   `;
 }
 
@@ -2753,26 +2831,87 @@ function formatarTamanhoDash(bytes) {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-async function enviarAnexoDashboard(chamadoId, input) {
-  if (!input.files || !input.files[0]) return;
-  const arquivo = input.files[0];
-  if (arquivo.size > 10 * 1024 * 1024) { alert('Máximo 10 MB.'); input.value = ''; return; }
+// ===== ANEXOS: regras comuns ao detalhe e ao Novo Chamado (mesmas do portal do cliente) =====
+// Extensões aceitas. O servidor confere de novo (backend/services/tipos-anexo.js) e é ele quem decide;
+// aqui é só para avisar na hora, antes de enviar.
+const EXTENSOES_ANEXO = ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp', 'svg', 'heic', 'heif', 'tif', 'tiff',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ppt', 'pptx', 'txt', 'log', 'csv', 'md', 'json', 'xml',
+  'msg', 'eml', 'zip', 'rar', '7z'];
+const ACCEPT_ANEXO = EXTENSOES_ANEXO.map(e => '.' + e).join(',');
+const ANEXO_MAX_BYTES = 10 * 1024 * 1024;
+const DICA_ANEXO = 'Imagens (inclusive HEIC), PDF, Office, XML, TXT/LOG, MSG/EML e ZIP · até 10 MB cada';
 
-  const formData = new FormData();
-  formData.append('arquivo', arquivo);
+// Motivo para recusar o arquivo antes de enviar, ou null se estiver ok
+function problemaNoArquivo(arq) {
+  if (arq.size > ANEXO_MAX_BYTES) return 'tem mais de 10 MB';
+  if (arq.size === 0) return 'está vazio (se estiver no OneDrive/Google Drive, baixe para o computador antes)';
+  const m = /\.([a-z0-9]{1,5})$/i.exec(arq.name || '');
+  if (m && !EXTENSOES_ANEXO.includes(m[1].toLowerCase())) return `é do tipo .${m[1].toLowerCase()}, que não é aceito`;
+  return null;
+}
 
-  const res = await fetch(`${API_URL}/chamados/${chamadoId}/anexos`, {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
-    body: formData
-  });
-  input.value = '';
-  if (!res.ok) {
-    const e = await res.json().catch(() => ({}));
-    alert(e.erro || 'Erro ao enviar anexo.');
-    return;
+// Envia UM arquivo ao chamado. Não mostra nada: devolve { ok } ou { ok: false, erro, sessaoExpirada }
+async function enviarArquivoChamado(chamadoId, arquivo) {
+  const fd = new FormData();
+  fd.append('arquivo', arquivo);
+  let r;
+  try {
+    r = await fetch(`${API_URL}/chamados/${chamadoId}/anexos`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+      body: fd
+    });
+  } catch {
+    // Queda de conexão, ou o navegador não conseguiu ler o arquivo (ex.: arquivo só na nuvem do OneDrive)
+    return { ok: false, erro: 'não foi possível enviar: a conexão caiu ou o arquivo não pôde ser lido. Confira e tente de novo.' };
   }
-  await abrirDetalheChamado(chamadoId);
+  if (r.status === 401) {
+    return { ok: false, sessaoExpirada: true, erro: 'sua sessão expirou. Entre de novo e anexe pelo detalhe do chamado.' };
+  }
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    return { ok: false, erro: e.erro || (r.status === 413 ? 'arquivo maior que 10 MB' : `o servidor recusou (erro ${r.status})`) };
+  }
+  return { ok: true };
+}
+
+// Anexo pelo detalhe do chamado: aceita vários arquivos, mostra "Enviando..." e avisa o que falhou
+async function enviarAnexoDashboard(chamadoId, input) {
+  const arquivos = Array.from(input.files || []);
+  input.value = '';
+  if (!arquivos.length) return;
+
+  const falhas = [];
+  const validos = [];
+  for (const arq of arquivos) {
+    const problema = problemaNoArquivo(arq);
+    if (problema) falhas.push(`"${arq.name}" ${problema}.`);
+    else validos.push(arq);
+  }
+
+  const label = document.getElementById('btn-upload-dash');
+  const texto = label && label.querySelector('.btn-upload-texto');
+  if (label) { label.classList.add('enviando'); input.disabled = true; }
+
+  let enviados = 0;
+  let sessaoExpirada = false;
+  for (let i = 0; i < validos.length; i++) {
+    if (texto) texto.textContent = validos.length > 1 ? `Enviando ${i + 1} de ${validos.length}...` : 'Enviando...';
+    const r = await enviarArquivoChamado(chamadoId, validos[i]);
+    if (r.ok) { enviados++; continue; }
+    falhas.push(`"${validos[i].name}": ${r.erro}`);
+    if (r.sessaoExpirada) { sessaoExpirada = true; break; }
+  }
+
+  if (label) { label.classList.remove('enviando'); input.disabled = false; }
+  if (texto) texto.textContent = '+ Enviar anexo';
+
+  if (falhas.length) {
+    const cabecalho = enviados ? `${enviados} anexo(s) enviado(s), mas estes não foram:` : 'Não foi possível anexar:';
+    alert(`${cabecalho}\n\n${falhas.join('\n')}`);
+  }
+  if (sessaoExpirada) { logout(); return; }
+  if (enviados) await abrirDetalheChamado(chamadoId);
 }
 
 async function baixarAnexoDashboard(chamadoId, anexoId) {
@@ -2810,6 +2949,7 @@ function renderTimeline(atendimentos) {
       <div class="timeline-content">
         <div class="timeline-header">
           <span class="timeline-tipo">${badgeTipoAtendimento(a.tipo)}</span>
+          ${a.status_novo ? `<span class="timeline-transicao">${escapeHtml(ROTULO_STATUS_ATEND[a.status_anterior] || a.status_anterior || '')} → ${escapeHtml(ROTULO_STATUS_ATEND[a.status_novo] || a.status_novo)}</span>` : ''}
           <span class="timeline-meta">${escapeHtml(a.usuario_nome || 'Sistema')} — ${formatDataHora(a.data_atendimento)}</span>
           ${a.tempo_gasto_minutos > 0 ? `<span style="color:#94a3b8; font-size:0.78rem">⏱ ${a.tempo_gasto_minutos}min</span>` : ''}
         </div>
@@ -2819,41 +2959,37 @@ function renderTimeline(atendimentos) {
   `).join('');
 }
 
-// Registrar atendimento e/ou mudar o status. Com descrição: grava o atendimento (como antes) e, se escolheu
-// outro status, troca em seguida. Sem descrição: só troca o status (Solução sem texto = Resolvido).
+// v10.2: Registrar Atendimento com um campo só (Ação). Comentário exige descrição e mantém o status; os demais
+// itens mudam o status, com descrição opcional. Uma chamada só ao servidor (POST /chamados/:id/atendimento),
+// que grava tudo numa transação e manda no máximo um e-mail (só ao solicitante).
 // Se o chamado ficou resolvido/fechado, o pop-up fecha e volta para a listagem.
+const ROTULO_STATUS_ATEND = { aberto: 'Aberto', em_andamento: 'Em andamento', aguardando_cliente: 'Aguardando cliente',
+  resolvido: 'Resolvido', fechado: 'Fechado' };
+
 async function salvarAtendimento() {
   const form = document.getElementById('form-atendimento');
+  const chamadoId = parseInt(form.chamado_id.value);
   const dados = {
-    chamado_id: parseInt(form.chamado_id.value),
-    tipo: form.tipo.value,
+    acao: form.acao.value,
     descricao: form.descricao.value.trim(),
     tempo_gasto_minutos: parseInt(form.tempo_gasto_minutos.value) || 0
   };
-  let statusNovo = form.status_novo.value;
-  if (!dados.descricao && !statusNovo && dados.tipo === 'solucao') statusNovo = 'resolvido';
-  if (!dados.descricao && !statusNovo) {
-    alert('Escreva a descrição do atendimento ou escolha um novo status.');
+  if (dados.acao === 'comentario' && !dados.descricao) {
+    alert('Escreva a descrição do comentário (ou escolha uma ação que mude o status).');
     form.descricao.focus();
+    return;
+  }
+  if (dados.acao !== 'comentario' && dados.acao === form.dataset.statusAtual && !dados.descricao) {
+    alert(`O chamado já está como ${ROTULO_STATUS_ATEND[dados.acao]}.`);
     return;
   }
 
   try {
-    let statusFinal = form.dataset.statusAtual;
-    if (dados.descricao) {
-      const res = await apiFetch(`${API_URL}/atendimentos`, { method: 'POST', body: JSON.stringify(dados) });
-      if (!res) return;
-      if (!res.ok) { const e = await res.json(); alert(e.erro); return; }
-      if (dados.tipo === 'solucao') statusFinal = 'resolvido';
-      else if (statusFinal === 'aberto') statusFinal = 'em_andamento'; // o servidor já move para em andamento
-    }
-    if (statusNovo && statusNovo !== statusFinal) {
-      const res = await apiFetch(`${API_URL}/chamados/${dados.chamado_id}/status`,
-        { method: 'PUT', body: JSON.stringify({ status: statusNovo }) });
-      if (!res) return;
-      if (!res.ok) { const e = await res.json().catch(() => ({})); alert(e.erro || 'Erro ao mudar o status.'); return; }
-      statusFinal = statusNovo;
-    }
+    const res = await apiFetch(`${API_URL}/chamados/${chamadoId}/atendimento`, { method: 'POST', body: JSON.stringify(dados) });
+    if (!res) return;
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) { alert(r.erro || 'Erro ao registrar o atendimento.'); return; }
+    const statusFinal = r.chamado?.status || form.dataset.statusAtual;
 
     loadChamados();
     loadDashboard();
@@ -2862,7 +2998,7 @@ async function salvarAtendimento() {
       return;
     }
     // Recarregar o detalhe do chamado
-    await abrirDetalheChamado(dados.chamado_id);
+    await abrirDetalheChamado(chamadoId);
   } catch (err) {
     alert('Erro: ' + err.message);
   }
@@ -3733,6 +3869,12 @@ function showModal(selector) {
 
 function closeModal(modal) {
   if (!modal) return;
+  // Novo Chamado: não fecha durante o envio dos anexos; fechado com o chamado já criado (anexo que falhou),
+  // limpa a janela e atualiza a lista para o chamado aparecer
+  if (modal.id === 'modal-chamado') {
+    if (enviandoAnexosDash) return;
+    if (chamadoNovoCriadoDash) { limparEstadoNovoChamado(); loadChamados(); loadDashboard(); }
+  }
   sairModoLeitura(modal);
   modal.classList.remove('show');
   // Editor aberto a partir da ficha do cliente: fechou ou salvou, a ficha volta (atualizada)
@@ -3991,7 +4133,8 @@ function badgeTipoAtendimento(tipo) {
     aprovacao: { label: 'Aprovação do cliente', color: '#10b981' },
     recusa: { label: 'Recusa do cliente', color: '#ef4444' },
     fechamento: { label: 'Encerramento', color: '#10b981' },
-    atualizacao: { label: 'Mudança de status', color: '#8b5cf6' }
+    atualizacao: { label: 'Mudança de status', color: '#8b5cf6' },
+    escalonamento: { label: 'Escalamento', color: '#f59e0b' } // gravado pela Ivy antes da v10.2
   };
   const t = map[tipo] || { label: escapeHtml(tipo), color: '#64748b' };
   return `<span style="background:${t.color}20; color:${t.color}; padding:2px 6px; border-radius:4px; font-size:0.78rem; font-weight:600">${t.label}</span>`;

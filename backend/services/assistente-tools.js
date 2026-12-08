@@ -15,6 +15,7 @@
 const pool = require('../db');
 const { validarDocumento, validarCNPJ } = require('./validacao');
 const { notificarNovoChamado, notificarNovoAtendimento } = require('./email');
+const { registrarAtendimento, acaoDeTipoAntigo, AtendimentoErro } = require('./atendimento');
 const fat = require('./faturamento');
 const cp = require('./contas-pagar');
 const { TOOLS_GESTAO } = require('./assistente-tools-gestao');
@@ -1014,77 +1015,56 @@ const criar_chamado = {
   }
 };
 
+// v10.2: um campo só (acao), mesmo serviço do formulário do portal e do Conector (services/atendimento.js):
+// transação, log de status, um item na timeline e no máximo um e-mail (equipe -> só o solicitante).
+// "tipo" antigo continua aceito (solucao = resolvido; os demais = comentario).
 const criar_atendimento = {
   definition: {
     type: 'function',
     function: {
       name: 'criar_atendimento',
-      description: 'Registra um atendimento (comentário, solução ou escalonamento) em um chamado existente. tipo="solucao" muda o chamado para resolvido.',
+      description: 'Registra um atendimento em um chamado existente e/ou muda o status dele. acao="comentario" grava o texto e mantém o status (Aberto passa para Em andamento); acao = aberto | em_andamento | aguardando_cliente | resolvido | fechado muda o status (descricao opcional). A equipe da Marsh pode agir em qualquer chamado da empresa, inclusive reabrir; o cliente só comenta nos próprios. Avisa por e-mail só o solicitante do chamado.',
       parameters: {
         type: 'object',
         properties: {
           chamado_id: { type: 'number' },
-          descricao: { type: 'string' },
-          tipo: { type: 'string', enum: ['comentario', 'solucao', 'escalonamento'] },
+          acao: { type: 'string', enum: ['comentario', 'aberto', 'em_andamento', 'aguardando_cliente', 'resolvido', 'fechado'] },
+          descricao: { type: 'string', description: 'Obrigatória no comentário; opcional quando muda o status.' },
           tempo_gasto_minutos: { type: 'number' }
         },
-        required: ['chamado_id', 'descricao'],
+        required: ['chamado_id'],
         additionalProperties: false
       }
     }
   },
   run: async (ctx, args) => {
-    if (ctx.tipo === 'cliente') args.tipo = 'comentario';
-
-    // Busca chamado (incluindo titulo e cliente_id) — cliente só pode comentar nos próprios
-    let q = 'SELECT id, status, titulo, cliente_id FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE';
+    const isCliente = ctx.tipo === 'cliente';
+    let q = 'SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE';
     const params = [args.chamado_id, ctx.empresa_id];
-    if (ctx.tipo === 'cliente') {
+    if (isCliente) {
       if (!ctx.cliente_id) return { erro: 'Sua conta não está vinculada a um cliente.' };
       q += ' AND cliente_id = $3';
       params.push(ctx.cliente_id);
     }
-    const ch = await pool.query(q, params);
-    if (ch.rows.length === 0) return { erro: 'Chamado não encontrado.' };
-    const chamado = ch.rows[0];
+    const chamado = (await pool.query(q, params)).rows[0];
+    if (!chamado) return { erro: 'Chamado não encontrado.' };
 
-    const tipo = args.tipo || 'comentario';
-    const r = await pool.query(
-      `INSERT INTO atendimentos (chamado_id, usuario_id, tipo, descricao, tempo_gasto_minutos, data_atendimento)
-       VALUES ($1, $2, $3, $4, $5, NOW()) RETURNING id, tipo, descricao`,
-      [args.chamado_id, ctx.usuario_id, tipo, args.descricao, args.tempo_gasto_minutos || 0]
-    );
-    const atendimento = r.rows[0];
-
-    const statusAtual = chamado.status;
-    if (tipo === 'solucao' && statusAtual !== 'resolvido') {
-      await pool.query(
-        `UPDATE chamados SET status = 'resolvido', data_fechamento = NOW() WHERE id = $1`,
-        [args.chamado_id]
-      );
-    } else if (tipo !== 'solucao' && statusAtual === 'aberto') {
-      await pool.query(
-        `UPDATE chamados SET status = 'em_andamento' WHERE id = $1`,
-        [args.chamado_id]
-      );
+    const acao = isCliente ? 'comentario' : (args.acao || acaoDeTipoAntigo(args.tipo));
+    try {
+      const r = await registrarAtendimento({
+        chamado,
+        usuario: { id: ctx.usuario_id, nome: ctx.nome || 'Assistente Ivy', tipo: ctx.tipo || 'admin_empresa' },
+        acao, descricao: args.descricao, tempo: Math.round(args.tempo_gasto_minutos || 0),
+        origem: 'Ivy'
+      });
+      return {
+        sucesso: true, mensagem: r.mensagem, atendimento_id: r.atendimento?.id || null,
+        chamado_id: chamado.id, status: r.chamado.status, _ui_refresh: ['chamados', 'dashboard']
+      };
+    } catch (err) {
+      if (err instanceof AtendimentoErro) return { erro: err.message };
+      throw err;
     }
-
-    // Notifica a outra parte (cliente comentou → avisa admins; admin comentou → avisa cliente)
-    notificarNovoAtendimento({
-      atendimento,
-      chamado,
-      remetente_tipo: ctx.tipo || 'admin_empresa',
-      remetente_nome: ctx.nome || 'Assistente Ivy',
-      empresa_id: ctx.empresa_id
-    }).catch(err => console.error('[Ivy criar_atendimento] falha ao notificar:', err.message));
-
-    return {
-      sucesso: true,
-      atendimento_id: atendimento.id,
-      chamado_id: args.chamado_id,
-      tipo,
-      _ui_refresh: ['chamados']
-    };
   }
 };
 

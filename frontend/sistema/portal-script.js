@@ -1296,15 +1296,22 @@ function renderTimeline(atendimentos) {
     aprovacao: 'Aprovação',
     recusa: 'Recusa',
     fechamento: 'Encerramento',
-    atualizacao: 'Mudança de status'
+    atualizacao: 'Mudança de status',
+    escalonamento: 'Escalamento'
   };
+  // v10.2: atendimento que mudou o status guarda a transição (status_anterior -> status_novo)
+  const rotuloStatus = { aberto: 'Aberto', em_andamento: 'Em andamento', aguardando_cliente: 'Aguardando cliente',
+    resolvido: 'Resolvido', fechado: 'Fechado' };
+  const transicao = a => (a.status_novo
+    ? ` · ${escapeHtml(rotuloStatus[a.status_anterior] || a.status_anterior || '')} → ${escapeHtml(rotuloStatus[a.status_novo] || a.status_novo)}`
+    : '');
 
   container.innerHTML = atendimentos.map(a => `
     <div class="tl-item">
       <div class="tl-dot" style="background:${cores[a.tipo] || '#64748b'}"></div>
       <div class="tl-content">
         <div class="tl-meta">
-          <strong style="color:${cores[a.tipo] || '#64748b'}">${labels[a.tipo] || escapeHtml(a.tipo)}</strong>
+          <strong style="color:${cores[a.tipo] || '#64748b'}">${labels[a.tipo] || escapeHtml(a.tipo)}</strong>${transicao(a)}
           · ${escapeHtml(a.usuario_nome || 'Suporte')} · ${formatDataHora(a.data_atendimento)}
         </div>
         <div>${escapeHtml(a.descricao)}</div>

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
-const { notificarNovoAtendimento } = require('../services/email');
+const { registrarAtendimento, acaoDeTipoAntigo, AtendimentoErro } = require('../services/atendimento');
 
 // GET - Listar atendimentos de um chamado
 router.get('/chamado/:chamado_id', async (req, res) => {
@@ -38,101 +38,35 @@ router.get('/chamado/:chamado_id', async (req, res) => {
 });
 
 // POST - Registrar atendimento em um chamado
+// v10.2: continua aceitando o formato antigo { chamado_id, tipo, descricao } (portal do cliente, integrações),
+// mas grava pelo serviço único (services/atendimento.js): Solução vira a ação Resolvido; Contato com cliente e
+// Escalamento viram Comentário. Aceita também { acao } direto.
 router.post('/', async (req, res) => {
   const empresa_id = req.usuario.empresa_id || 1;
-  const usuario_id = req.usuario.id;
   const isCliente = req.usuario.tipo === 'cliente';
-  let { chamado_id, tipo, descricao, tempo_gasto_minutos, data_atendimento } = req.body;
-
-  if (!chamado_id || !descricao) {
+  const { chamado_id, tipo, acao, descricao, tempo_gasto_minutos } = req.body || {};
+  if (!chamado_id || !String(descricao || '').trim()) {
     return res.status(400).json({ erro: 'chamado_id e descrição são obrigatórios' });
   }
-
-  // Cliente só pode adicionar comentário (não solução, não escalamento)
-  if (isCliente) tipo = 'comentario';
-
   try {
-    // Garante que o chamado pertence à empresa (e ao cliente, se for cliente)
-    // titulo, quem abriu (aberto_por / solicitante / licença) e o ABAP responsável vão para o aviso por e-mail
-    let q = `SELECT id, empresa_id, status, cliente_id, titulo, aberto_por_usuario_id, solicitante_email, licenca_id,
-                    atribuido_para_usuario_id
-             FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE`;
+    let q = `SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE`;
     const params = [chamado_id, empresa_id];
     if (isCliente) {
-      if (!req.usuario.cliente_id) {
-        return res.status(403).json({ erro: 'Usuário não vinculado a um cliente.' });
-      }
+      if (!req.usuario.cliente_id) return res.status(403).json({ erro: 'Usuário não vinculado a um cliente.' });
       q += ' AND cliente_id = $3';
       params.push(req.usuario.cliente_id);
     }
-    const chamadoOk = await pool.query(q, params);
-    if (chamadoOk.rows.length === 0) {
-      return res.status(404).json({ erro: 'Chamado não encontrado' });
-    }
-
-    const result = await pool.query(
-      `INSERT INTO atendimentos (chamado_id, usuario_id, tipo, descricao, tempo_gasto_minutos, data_atendimento)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [
-        chamado_id, usuario_id,
-        tipo || 'comentario',
-        descricao,
-        tempo_gasto_minutos || 0,
-        data_atendimento || new Date()
-      ]
-    );
-
-    const statusAtual = chamadoOk.rows[0].status;
-    let statusNovo = null;
-
-    // Se o tipo for 'solucao', atualiza status do chamado para 'resolvido'
-    if (tipo === 'solucao' && statusAtual !== 'resolvido') {
-      statusNovo = 'resolvido';
-      await pool.query(
-        `UPDATE chamados SET status = 'resolvido', data_fechamento = NOW()
-         WHERE id = $1 AND empresa_id = $2`,
-        [chamado_id, empresa_id]
-      );
-    }
-
-    // Se estava aberto e recebeu atendimento, muda para 'em_andamento'
-    if (tipo !== 'solucao' && statusAtual === 'aberto') {
-      statusNovo = 'em_andamento';
-      await pool.query(
-        `UPDATE chamados SET status = 'em_andamento' WHERE id = $1 AND empresa_id = $2`,
-        [chamado_id, empresa_id]
-      );
-    }
-
-    // Loga a mudança automática de status
-    if (statusNovo) {
-      await pool.query(
-        `INSERT INTO chamados_status_log (chamado_id, empresa_id, usuario_id, status_anterior, status_novo, observacao)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [chamado_id, empresa_id, usuario_id, statusAtual, statusNovo, `Mudança automática via atendimento (${tipo})`]
-      );
-    }
-
-    const atendimento = result.rows[0];
-
-    // Buscar nome do usuário para retornar
-    const usuarioRes = await pool.query('SELECT nome FROM usuarios WHERE id = $1', [usuario_id]);
-    if (usuarioRes.rows.length > 0) {
-      atendimento.usuario_nome = usuarioRes.rows[0].nome;
-    }
-
-    // Notificar a outra parte sobre o novo comentário/atendimento
-    const chamadoCompleto = chamadoOk.rows[0];
-    notificarNovoAtendimento({
-      atendimento,
-      chamado: chamadoCompleto,
-      remetente_tipo: req.usuario.tipo,
-      remetente_nome: req.usuario.nome,
-      empresa_id
-    }).catch(() => {});
-
-    res.status(201).json({ mensagem: 'Atendimento registrado com sucesso!', atendimento });
+    const ch = (await pool.query(q, params)).rows[0];
+    if (!ch) return res.status(404).json({ erro: 'Chamado não encontrado' });
+    // Cliente só comenta por esta rota (mudar status é pela rota própria)
+    const acaoFinal = isCliente ? 'comentario' : (acao || acaoDeTipoAntigo(tipo));
+    const r = await registrarAtendimento({
+      chamado: ch, usuario: { id: req.usuario.id, nome: req.usuario.nome, tipo: req.usuario.tipo },
+      acao: acaoFinal, descricao, tempo: parseInt(tempo_gasto_minutos, 10) || 0
+    });
+    res.status(201).json({ mensagem: 'Atendimento registrado com sucesso!', atendimento: r.atendimento, chamado: r.chamado });
   } catch (err) {
+    if (err instanceof AtendimentoErro) return res.status(err.status).json({ erro: err.message });
     res.status(500).json({ erro: 'Erro ao registrar atendimento', detalhe: err.message });
   }
 });

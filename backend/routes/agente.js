@@ -15,6 +15,10 @@
  *   POST /chamados/:id/encerrar-interno encerra o chamado interno (sem e-mail)
  *   POST /chamados/:id/status-interno   { status: aberto|em_andamento|aguardando_cliente, texto? } (sem e-mail)
  *   GET  /chamados/internos             chamados internos do autor (abertos; todos=true para todos)
+ *   (v10.2) ADMINISTRADOR TOTAL: quando o autor_email é o DONO da chave (quem a criou) e é super usuário, as rotas
+ *   andamento / status-interno / encerrar-interno / internos valem para QUALQUER chamado da empresa (inclusive os
+ *   abertos pelo cliente) e QUALQUER status, inclusive reabrir. Em chamado que não é interno o solicitante recebe
+ *   o aviso por e-mail (só ele). O poder vem da chave + usuário, não só do e-mail informado.
  *   GET  /cerebro/:cliente_id?desde=N   notas do Cérebro compartilhado do cliente com versão > N (máquina da Marsh)
  *   POST /cerebro/:cliente_id           { notas: [{ caminho, conteudo, hash, hash_base, removido? }] } grava/remove notas
  * /api/agente (login da equipe):
@@ -29,6 +33,7 @@ const pool = require('../db');
 const storage = require('../services/storage');
 const email = require('../services/email');
 const cerebro = require('../services/cerebro');
+const { registrarAtendimento, AtendimentoErro, ACOES } = require('../services/atendimento');
 
 const hashChave = c => crypto.createHash('sha256').update(String(c || '').trim()).digest('hex');
 const ehAdmin = t => t === 'admin_empresa' || t === 'admin_sistema';
@@ -50,7 +55,7 @@ servico.use(async (req, res, next) => {
   if (!m) return res.status(401).json({ erro: 'Chave do agente ausente ou inválida.' });
   try {
     const k = (await pool.query(
-      'UPDATE agente_chaves SET ultimo_uso = NOW() WHERE chave_hash = $1 AND revogada = FALSE RETURNING id, empresa_id',
+      'UPDATE agente_chaves SET ultimo_uso = NOW() WHERE chave_hash = $1 AND revogada = FALSE RETURNING id, empresa_id, criado_por_usuario_id',
       [hashChave(`MRSH-AG-${m[1].toLowerCase()}`)])).rows[0];
     if (!k) return res.status(401).json({ erro: 'Chave do agente revogada ou desconhecida.' });
     req.agente = k;
@@ -283,8 +288,39 @@ async function autorInterno(req) {
   const emailAutor = String(req.body?.autor_email || '').trim().toLowerCase();
   if (!RE_EMAIL.test(emailAutor)) return null;
   return (await pool.query(
-    `SELECT id, nome FROM usuarios WHERE LOWER(email) = $1 AND empresa_id = $2 AND ativo = TRUE
+    `SELECT id, nome, tipo, super_usuario FROM usuarios WHERE LOWER(email) = $1 AND empresa_id = $2 AND ativo = TRUE
        AND COALESCE(tipo, '') <> 'cliente' AND cliente_id IS NULL`, [emailAutor, req.agente.empresa_id])).rows[0] || null;
+}
+
+// v10.2 — administrador total: o autor é o dono da chave (quem a criou no portal) E é super usuário. Só assim:
+// trocar MARSH_AUTOR_EMAIL numa chave de outra pessoa não dá esse poder.
+const adminTotal = (req, autor) => !!autor && autor.super_usuario === true
+  && Number(autor.id) === Number(req.agente.criado_por_usuario_id);
+
+// Chamado que o autor pode mexer: o administrador total, qualquer chamado ativo da empresa; os demais, só o interno.
+async function chamadoAlvo(req, admin) {
+  if (!admin) return chamadoInterno(req);
+  return (await pool.query(`SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE`,
+    [req.params.id, req.agente.empresa_id])).rows[0] || null;
+}
+
+// Administrador total: grava pelo serviço único (services/atendimento.js). Chamado interno segue sem e-mail;
+// chamado do cliente avisa só o solicitante (regra do notificarNovoAtendimento).
+async function atendimentoAdmin(res, ch, autor, { acao, texto, request, minutos }) {
+  try {
+    const r = await registrarAtendimento({
+      chamado: ch, usuario: { id: autor.id, nome: autor.nome, tipo: autor.tipo || 'admin_empresa' },
+      acao, descricao: texto, request, tempo: minutos, origem: 'Claude, Conector SAP',
+      notificar: ch.origem !== 'interno'
+    });
+    return res.status(r.semMudanca ? 200 : 201).json({
+      id: r.atendimento?.id || null, status: r.chamado.status,
+      mensagem: `${r.mensagem}${request ? ` Request ${request}.` : ''}${ch.origem !== 'interno' && !r.semMudanca ? ' Solicitante avisado por e-mail.' : ''}`
+    });
+  } catch (err) {
+    if (err instanceof AtendimentoErro) return res.status(err.status).json({ erro: err.message });
+    throw err;
+  }
 }
 
 async function chamadoInterno(req) {
@@ -375,8 +411,10 @@ servico.post('/chamados/interno', async (req, res) => {
   }
 });
 
-// POST /chamados/:id/andamento — { autor_email, texto, request?, tempo_minutos? } registra o ajuste na timeline
+// POST /chamados/:id/andamento — { autor_email, texto, request?, tempo_minutos?, acao? } registra o ajuste na timeline
 // (sem e-mail). Com request, ela passa a ser a request do chamado.
+// v10.2: acao (comentario | aberto | em_andamento | aguardando_cliente | resolvido | fechado) muda o status junto.
+// Administrador total: qualquer chamado e qualquer ação; os demais, só o chamado interno ainda aberto.
 servico.post('/chamados/:id/andamento', async (req, res) => {
   const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim() : '';
   const request = String(req.body?.request || '').trim().toUpperCase();
@@ -387,11 +425,18 @@ servico.post('/chamados/:id/andamento', async (req, res) => {
   try {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
-    const ch = await chamadoInterno(req);
-    if (!ch) return res.status(404).json({ erro: 'Chamado interno não encontrado.' });
+    const admin = adminTotal(req, autor);
+    const ch = await chamadoAlvo(req, admin);
+    if (!ch) return res.status(404).json({ erro: admin ? 'Chamado não encontrado.' : 'Chamado interno não encontrado.' });
+    const acao = String(req.body?.acao || 'comentario').trim().toLowerCase();
+    if (admin) return await atendimentoAdmin(res, ch, autor, { acao, texto, request, minutos });
+    if (acao !== 'comentario' && !STATUS_ABERTOS.includes(acao)) {
+      return res.status(400).json({ erro: `acao deve ser comentario ou ${STATUS_ABERTOS.join(', ')} (para encerrar use encerrar-interno).` });
+    }
     if (ch.status === 'resolvido' || ch.status === 'fechado') {
       return res.status(409).json({ erro: `O chamado #${ch.id} já está encerrado (${ch.status}).` });
     }
+    if (acao !== 'comentario') return await atendimentoAdmin(res, { ...ch }, autor, { acao, texto, request, minutos });
     const descricao = request ? `${texto}\n\nRequest SAP: ${request}` : texto;
     const at = (await pool.query(
       `INSERT INTO atendimentos (chamado_id, usuario_id, tipo, descricao, tempo_gasto_minutos, data_atendimento)
@@ -415,25 +460,28 @@ servico.post('/chamados/:id/encerrar-interno', async (req, res) => {
   try {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
-    const ch = await chamadoInterno(req);
-    if (!ch) return res.status(404).json({ erro: 'Chamado interno não encontrado.' });
+    const admin = adminTotal(req, autor);
+    const ch = await chamadoAlvo(req, admin);
+    if (!ch) return res.status(404).json({ erro: admin ? 'Chamado não encontrado.' : 'Chamado interno não encontrado.' });
+    let atendimento, chamadoFechado;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const up = await client.query(
         `UPDATE chamados SET status = 'fechado', data_fechamento = NOW(), atualizado_por_usuario_id = $2, data_atualizacao = NOW()
-         WHERE id = $1 AND status NOT IN ('resolvido', 'fechado') RETURNING id`, [ch.id, autor.id]);
+         WHERE id = $1 AND status NOT IN ('resolvido', 'fechado') RETURNING *`, [ch.id, autor.id]);
       if (!up.rows.length) {
         await client.query('ROLLBACK');
         return res.status(409).json({ erro: `O chamado #${ch.id} já está encerrado.` });
       }
-      await client.query(
-        `INSERT INTO atendimentos (chamado_id, usuario_id, tipo, descricao, data_atendimento)
-         VALUES ($1, $2, 'fechamento', $3, NOW())`, [ch.id, autor.id, texto]);
+      chamadoFechado = up.rows[0];
+      atendimento = (await client.query(
+        `INSERT INTO atendimentos (chamado_id, usuario_id, tipo, descricao, data_atendimento, status_anterior, status_novo)
+         VALUES ($1, $2, 'fechamento', $3, NOW(), $4, 'fechado') RETURNING *`, [ch.id, autor.id, texto, ch.status])).rows[0];
       await client.query(
         `INSERT INTO chamados_status_log (chamado_id, empresa_id, usuario_id, status_anterior, status_novo, observacao)
          VALUES ($1, $2, $3, $4, 'fechado', $5)`,
-        [ch.id, ch.empresa_id, autor.id, ch.status, `Encerrado por ${autor.nome} (Claude, Conector SAP interno)`]);
+        [ch.id, ch.empresa_id, autor.id, ch.status, `Encerrado por ${autor.nome} (Claude, Conector SAP${ch.origem === 'interno' ? ' interno' : ''})`]);
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK').catch(() => {});
@@ -441,7 +489,13 @@ servico.post('/chamados/:id/encerrar-interno', async (req, res) => {
     } finally {
       client.release();
     }
-    res.json({ mensagem: `Chamado #${ch.id} encerrado.`, status: 'fechado' });
+    // Chamado do cliente encerrado pelo administrador: avisa só o solicitante
+    const avisa = ch.origem !== 'interno';
+    if (avisa) {
+      email.notificarNovoAtendimento({ atendimento, chamado: chamadoFechado, remetente_tipo: autor.tipo || 'admin_empresa',
+        remetente_nome: autor.nome, empresa_id: ch.empresa_id }).catch(() => {});
+    }
+    res.json({ mensagem: `Chamado #${ch.id} encerrado.${avisa ? ' Solicitante avisado por e-mail.' : ''}`, status: 'fechado' });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao encerrar o chamado interno', detalhe: err.message });
   }
@@ -450,15 +504,25 @@ servico.post('/chamados/:id/encerrar-interno', async (req, res) => {
 // POST /chamados/:id/status-interno — { autor_email, status, texto? } muda o status de um chamado interno ainda
 // aberto entre aberto / em_andamento / aguardando_cliente (sem e-mail). Encerrar continua sendo /encerrar-interno.
 // Registra no log de status e, com texto, na timeline.
+// v10.2: o administrador total muda qualquer chamado para qualquer um dos 5 status (inclusive reabrir um encerrado).
 servico.post('/chamados/:id/status-interno', async (req, res) => {
   const status = String(req.body?.status || '').trim().toLowerCase();
   const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 20000) : '';
-  if (!STATUS_ABERTOS.includes(status)) {
-    return res.status(400).json({ erro: `status deve ser um de: ${STATUS_ABERTOS.join(', ')} (para encerrar use encerrar-interno).` });
-  }
   try {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
+    const admin = adminTotal(req, autor);
+    if (admin) {
+      if (!ACOES.includes(status) || status === 'comentario') {
+        return res.status(400).json({ erro: 'status deve ser um de: aberto, em_andamento, aguardando_cliente, resolvido, fechado.' });
+      }
+      const chA = await chamadoAlvo(req, true);
+      if (!chA) return res.status(404).json({ erro: 'Chamado não encontrado.' });
+      return await atendimentoAdmin(res, chA, autor, { acao: status, texto, request: '', minutos: 0 });
+    }
+    if (!STATUS_ABERTOS.includes(status)) {
+      return res.status(400).json({ erro: `status deve ser um de: ${STATUS_ABERTOS.join(', ')} (para encerrar use encerrar-interno).` });
+    }
     const ch = await chamadoInterno(req);
     if (!ch) return res.status(404).json({ erro: 'Chamado interno não encontrado.' });
     if (ch.status === 'resolvido' || ch.status === 'fechado') {
@@ -504,12 +568,16 @@ servico.get('/chamados/internos', async (req, res) => {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
     const todos = req.query.todos === 'true';
+    // v10.2: administrador total vê todos os chamados da empresa (internos, do Conector e do portal)
+    const admin = adminTotal(req, autor);
     const r = await pool.query(
       `SELECT ch.id, ch.titulo, ch.status, ch.prioridade, ch.modulo, ch.tipo_demanda, ch.sid, ch.request_sap,
               ch.data_abertura, ch.data_fechamento, COALESCE(cl.razao_social, cl.nome) AS cliente,
+              COALESCE(ch.origem, 'portal') AS origem, ch.solicitante_nome,
               (SELECT COUNT(*)::int FROM atendimentos a WHERE a.chamado_id = ch.id) AS andamentos
        FROM chamados ch JOIN clientes cl ON cl.id = ch.cliente_id
-       WHERE ch.empresa_id = $1 AND ch.origem = 'interno' AND ch.ativo = TRUE AND ch.aberto_por_usuario_id = $2
+       WHERE ch.empresa_id = $1 AND ch.ativo = TRUE
+         ${admin ? 'AND $2::int IS NOT NULL' : `AND ch.origem = 'interno' AND ch.aberto_por_usuario_id = $2`}
          ${todos ? '' : `AND ch.status NOT IN ('resolvido', 'fechado')`}
        ORDER BY ch.id DESC LIMIT 100`, [req.agente.empresa_id, autor.id]);
     res.json(r.rows);

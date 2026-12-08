@@ -4196,9 +4196,11 @@
         <div class="form-group" id="campo-anexos-chamado">
           <label>Anexos</label>
           <div class="dropzone-dash" id="dropzone-chamado">
-            <input type="file" id="file-input-chamado" multiple hidden>
+            <input type="file" id="file-input-chamado" multiple hidden
+              accept=".png,.jpg,.jpeg,.jfif,.gif,.webp,.bmp,.svg,.heic,.heif,.tif,.tiff,.pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ppt,.pptx,.txt,.log,.csv,.md,.json,.xml,.msg,.eml,.zip,.rar,.7z">
             <div class="dropzone-prompt-dash" onclick="document.getElementById('file-input-chamado').click()">
               <strong>📎 Clique aqui</strong> ou arraste arquivos · até 10 MB cada
+              <small>Imagens (inclusive HEIC), PDF, Office, XML, TXT/LOG, MSG/EML e ZIP</small>
             </div>
             <ul class="arquivos-pendentes-dash" id="lista-pendentes-chamado"></ul>
           </div>
@@ -4212,7 +4214,10 @@
 
         <div class="form-actions">
           <button type="button" class="btn btn-secondary btn-cancel">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Salvar Chamado</button>
+          <!-- Só aparece quando o chamado já foi criado e algum anexo falhou -->
+          <button type="button" class="btn btn-secondary" id="btn-concluir-sem-anexos-chamado" style="display:none"
+            onclick="concluirNovoChamadoDash()">Concluir sem esses anexos</button>
+          <button type="submit" class="btn btn-primary" id="btn-salvar-chamado">Salvar Chamado</button>
         </div>
       </form>
     </div>
@@ -4243,35 +4248,26 @@
           <h4 class="detalhe-chamado-section-title detalhe-chamado-section-title--soft">Registrar Atendimento</h4>
           <form id="form-atendimento" class="form">
             <input type="hidden" name="chamado_id" id="atendimento-chamado-id">
+            <!-- v10.2: um campo só. Comentário mantém o status; os demais itens mudam o status (texto opcional). -->
             <div class="form-row">
               <div class="form-group">
-                <label>Tipo</label>
-                <select name="tipo">
-                  <option value="comentario">Comentário</option>
-                  <option value="contato_cliente">Contato com cliente</option>
-                  <option value="escalamento">Escalamento</option>
-                  <option value="solucao">Solução (fecha chamado)</option>
+                <label>Ação</label>
+                <select name="acao">
+                  <option value="comentario">Comentário (mantém o status)</option>
+                  <option value="em_andamento">Em andamento</option>
+                  <option value="aguardando_cliente">Aguardando cliente</option>
+                  <option value="aberto">Voltar para aberto</option>
+                  <option value="resolvido">Resolvido (solução)</option>
+                  <option value="fechado">Fechado</option>
                 </select>
               </div>
               <div class="form-group" style="max-width:160px">
                 <label>Tempo (min)</label>
                 <input type="number" name="tempo_gasto_minutos" min="0" value="0">
               </div>
-              <!-- Mudar status junto do atendimento; só o status (sem descrição) também vale -->
-              <div class="form-group">
-                <label>Mudar status</label>
-                <select name="status_novo">
-                  <option value="">(manter o atual)</option>
-                  <option value="aberto">Aberto</option>
-                  <option value="em_andamento">Em andamento</option>
-                  <option value="aguardando_cliente">Aguardando cliente</option>
-                  <option value="resolvido">Resolvido</option>
-                  <option value="fechado">Fechado</option>
-                </select>
-              </div>
             </div>
             <div class="form-group">
-              <label>Descrição <small style="font-weight:normal;color:#64748b">(opcional quando só muda o status)</small></label>
+              <label>Descrição <small style="font-weight:normal;color:#64748b">(opcional quando muda o status)</small></label>
               <textarea name="descricao" rows="3" placeholder="Descreva o atendimento realizado..."></textarea>
             </div>
             <div class="form-actions">

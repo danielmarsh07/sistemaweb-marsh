@@ -353,6 +353,11 @@ async function iniciar() {
         data_criacao TIMESTAMP DEFAULT NOW()
       );
     `);
+    //     v10.2: Registrar Atendimento com um campo só (Ação). Quando o atendimento muda o status, a própria
+    //     linha da timeline guarda a transição (backend/services/atendimento.js). chamados_status_log segue
+    //     como auditoria. Linhas antigas ficam com NULL.
+    await pool.query(`ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS status_anterior VARCHAR(50);`);
+    await pool.query(`ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS status_novo VARCHAR(50);`);
 
     // 14. Criar tabela de histórico de status do chamado (auditoria)
     await pool.query(`

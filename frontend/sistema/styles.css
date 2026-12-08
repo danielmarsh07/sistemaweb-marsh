@@ -2115,6 +2115,9 @@ tr.linha-oculta { display: none !important; }
 .badge-tipo-comentario { background: #64748b; }
 .badge-tipo-contato_cliente { background: #0d6efd; }
 .badge-tipo-escalamento { background: #f59e0b; }
+.badge-tipo-atualizacao { background: #8b5cf6; }
+/* v10.2: transição de status gravada no próprio atendimento ("Em andamento → Resolvido") */
+.timeline-transicao { font-size: 0.78rem; font-weight: 600; color: #8b5cf6; background: #8b5cf620; padding: 2px 6px; border-radius: 4px; }
 .badge-tipo-solucao { background: #10b981; }
 
 .timeline-content {
@@ -3045,6 +3048,25 @@ tbody td strong {
 }
 .arquivos-pendentes-dash li .tamanho { color: var(--text-subtle); }
 .arquivos-pendentes-dash li .remover { color: var(--text-muted); }
+/* Anexo que falhou ao enviar (Novo Chamado): borda vermelha e o motivo embaixo do nome */
+.dropzone-prompt-dash small { display: block; margin-top: 4px; font-size: 11px; color: var(--text-subtle); }
+.arquivos-pendentes-dash li.com-erro,
+:root[data-theme] .arquivos-pendentes-dash li.com-erro { border-color: #dc2626; }
+.arquivos-pendentes-dash li.com-erro .nome { white-space: normal; }
+.arquivos-pendentes-dash .erro-envio { display: block; color: #f87171; font-size: 11px; margin-top: 2px; }
+#upload-progresso-chamado.com-falha { color: #f87171 !important; }
+:root[data-theme="light"] .arquivos-pendentes-dash .erro-envio,
+:root[data-theme="enterprise"] .arquivos-pendentes-dash .erro-envio,
+:root[data-theme="sereno"] .arquivos-pendentes-dash .erro-envio,
+:root[data-theme="light"] #upload-progresso-chamado.com-falha,
+:root[data-theme="enterprise"] #upload-progresso-chamado.com-falha,
+:root[data-theme="sereno"] #upload-progresso-chamado.com-falha { color: #b91c1c !important; }
+/* Botão "Enviar anexo" do detalhe enquanto envia */
+.anexos-dash-upload.enviando { opacity: 0.6; pointer-events: none; cursor: progress; }
+/* Tema light: área de anexos clara (o estilo base é escuro e deixava o nome do arquivo ilegível) */
+:root[data-theme="light"] .dropzone-dash { background: var(--bg-hover, #f8fafc); border: 1.5px dashed var(--border-strong, var(--border)); }
+:root[data-theme="light"] .dropzone-prompt-dash strong { color: var(--primary); }
+:root[data-theme="light"] .arquivos-pendentes-dash li { background: #ffffff; border-color: var(--border); color: var(--text-secondary); }
 .thumb-card-dash {
   background: rgba(2, 8, 23, 0.55);
   border: 1px solid var(--border);

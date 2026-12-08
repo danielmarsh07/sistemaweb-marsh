@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../db');
 const { notificarNovoChamado, notificarAtualizacaoStatus, notificarNovoAtendimento } = require('../services/email');
 const { calcularSla } = require('../services/sla');
+const { registrarAtendimento, AtendimentoErro } = require('../services/atendimento');
 const storage = require('../services/storage');
 const sap = require('../services/sap');
 const { condicaoProprios } = require('../middleware/chamados-do-aluno');
@@ -876,6 +877,38 @@ router.post('/:id/encerrar', async (req, res) => {
     res.json({ mensagem: 'Chamado encerrado.', chamado: { id: chamado.id, status: chamado.status, data_fechamento: chamado.data_fechamento } });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao encerrar chamado', detalhe: err.message });
+  }
+});
+
+// POST - Registrar Atendimento com um campo só (v10.2): { acao, descricao?, tempo_gasto_minutos? }.
+// acao = comentario | aberto | em_andamento | aguardando_cliente | resolvido | fechado (ver services/atendimento.js).
+// Uma gravação (transação), um item na timeline, no máximo um e-mail (equipe -> só o solicitante).
+// Cliente só nos chamados da própria empresa (usuário de vaga só nos próprios, pelo chamadosDoAluno).
+router.post('/:id/atendimento', async (req, res) => {
+  const empresa_id = req.usuario.empresa_id || 1;
+  const isCliente = req.usuario.tipo === 'cliente';
+  try {
+    let q = 'SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE';
+    const params = [req.params.id, empresa_id];
+    if (isCliente) {
+      if (!req.usuario.cliente_id) return res.status(403).json({ erro: 'Usuário não vinculado a um cliente.' });
+      q += ' AND cliente_id = $3';
+      params.push(req.usuario.cliente_id);
+    }
+    const ch = (await pool.query(q, params)).rows[0];
+    if (!ch) return res.status(404).json({ erro: 'Chamado não encontrado' });
+    const nome = req.usuario.nome || (await pool.query('SELECT nome FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.nome;
+    const r = await registrarAtendimento({
+      chamado: ch,
+      usuario: { id: req.usuario.id, nome, tipo: req.usuario.tipo },
+      acao: req.body?.acao,
+      descricao: req.body?.descricao,
+      tempo: parseInt(req.body?.tempo_gasto_minutos, 10) || 0
+    });
+    res.status(r.semMudanca ? 200 : 201).json(r);
+  } catch (err) {
+    if (err instanceof AtendimentoErro) return res.status(err.status).json({ erro: err.message });
+    res.status(500).json({ erro: 'Erro ao registrar o atendimento', detalhe: err.message });
   }
 });
 
