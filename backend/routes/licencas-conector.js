@@ -11,6 +11,9 @@
  *                                                        -> abre chamado (ferramenta abrir_chamado do conector)
  * POST /chamados/listar   { chave, usuario_hash, maquina_hash, todos? } -> chamados do conector desta licença
  * POST /chamados/:id/anexos  multipart: arquivo + chave, usuario_hash, maquina_hash -> anexo no chamado do consultor
+ * POST /chamados/:id/ver   { chave, usuario_hash, maquina_hash } -> (v10.4) chamado do cliente da licença inteiro:
+ *                                                        status, timeline e lista de anexos (o que o portal mostra)
+ * POST /chamados/:id/anexos/:aid/link  { chave, usuario_hash, maquina_hash } -> link temporário do anexo
  * POST /log-producao     { chave, usuario_hash, maquina_hash, registros } -> log das consultas a sistemas de produção
  * POST /cerebro/baixar   { chave, usuario_hash, maquina_hash, desde } -> notas do Cérebro compartilhado com versão > desde
  * POST /cerebro/enviar   { chave, usuario_hash, maquina_hash, notas: [{ caminho, conteudo, hash, hash_base }] }
@@ -32,6 +35,7 @@ const { PLANOS, VALIDADE_DIAS, hashChave, chavePublicaPem, assinar, listaSids, c
         listaModulos } = require('../services/licenca');
 const { notificarNovoChamado, notificarNovoAtendimento } = require('../services/email');
 const cerebro = require('../services/cerebro');
+const { detalheChamado, linkAnexo } = require('../services/chamado-detalhe');
 
 const limiter = rateLimit({
   windowMs: 60 * 1000,
@@ -716,6 +720,43 @@ router.post('/chamados/listar', async (req, res) => {
     })));
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao listar chamados', detalhe: err.message });
+  }
+});
+
+// v10.4 — POST /chamados/:id/ver e /chamados/:id/anexos/:aid/link: o consultor lê pelo Claude um chamado do
+// cliente da licença inteiro (status, timeline, anexos), o mesmo que o portal do cliente mostra. O histórico de
+// status interno, a análise e o preparo do agente não saem daqui.
+async function chamadoDoCliente(req, res) {
+  const auth = await autenticarConector(req, res, false);
+  if (!auth) return null;
+  if (!/^\d+$/.test(String(req.params.id))) { res.status(400).json({ erro: 'Número de chamado inválido.' }); return null; }
+  const ch = (await pool.query(
+    'SELECT id FROM chamados WHERE id = $1 AND cliente_id = $2 AND ativo = TRUE',
+    [req.params.id, auth.l.cliente_id])).rows[0];
+  if (!ch) { res.status(404).json({ erro: 'Chamado não encontrado entre os chamados do seu cliente.' }); return null; }
+  return ch;
+}
+
+router.post('/chamados/:id/ver', async (req, res) => {
+  try {
+    const ch = await chamadoDoCliente(req, res);
+    if (!ch) return;
+    res.json(await detalheChamado(ch.id, { equipe: false }));
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao ler o chamado', detalhe: err.message });
+  }
+});
+
+router.post('/chamados/:id/anexos/:aid/link', async (req, res) => {
+  try {
+    const ch = await chamadoDoCliente(req, res);
+    if (!ch) return;
+    if (!/^\d+$/.test(String(req.params.aid))) return res.status(400).json({ erro: 'Número de anexo inválido.' });
+    const link = await linkAnexo(ch.id, req.params.aid);
+    if (!link) return res.status(404).json({ erro: 'Anexo não encontrado neste chamado.' });
+    res.json(link);
+  } catch (err) {
+    res.status(err.status || 500).json({ erro: err.status ? err.message : 'Erro ao gerar o link do anexo', detalhe: err.message });
   }
 });
 

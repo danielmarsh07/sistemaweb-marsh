@@ -15,6 +15,8 @@
  *   POST /chamados/:id/encerrar-interno encerra o chamado interno (sem e-mail)
  *   POST /chamados/:id/status-interno   { status: aberto|em_andamento|aguardando_cliente, texto? } (sem e-mail)
  *   GET  /chamados/internos             chamados internos do autor (abertos; todos=true para todos)
+ *   GET  /chamados/:id/detalhe          (v10.4) chamado inteiro: dados, timeline, anexos e histórico de status
+ *                                       (administrador total: qualquer chamado; demais: o seu chamado interno)
  *   (v10.2) ADMINISTRADOR TOTAL: quando o autor_email é o DONO da chave (quem a criou) e é super usuário, as rotas
  *   andamento / status-interno / encerrar-interno / internos valem para QUALQUER chamado da empresa (inclusive os
  *   abertos pelo cliente) e QUALQUER status, inclusive reabrir. Em chamado que não é interno o solicitante recebe
@@ -34,6 +36,7 @@ const storage = require('../services/storage');
 const email = require('../services/email');
 const cerebro = require('../services/cerebro');
 const { registrarAtendimento, AtendimentoErro, ACOES } = require('../services/atendimento');
+const { detalheChamado } = require('../services/chamado-detalhe');
 
 const hashChave = c => crypto.createHash('sha256').update(String(c || '').trim()).digest('hex');
 const ehAdmin = t => t === 'admin_empresa' || t === 'admin_sistema';
@@ -122,7 +125,15 @@ servico.get('/chamados/pendentes', async (req, res) => {
 
 servico.get('/chamados/:id/anexos/:aid', async (req, res) => {
   try {
-    if (!(await chamadoDoAgente(req))) return res.status(404).json({ erro: 'Chamado não encontrado.' });
+    // v10.4: além do chamado do Conector (fila do agente), o administrador total baixa anexo de qualquer chamado
+    // da empresa e o consultor, do seu chamado interno (autor_email na query, como em /chamados/internos)
+    let permitido = !!(await chamadoDoAgente(req));
+    if (!permitido && req.query.autor_email) {
+      req.body = { autor_email: req.query.autor_email };
+      const autor = await autorInterno(req);
+      permitido = !!autor && !!(await chamadoAlvo(req, adminTotal(req, autor)));
+    }
+    if (!permitido) return res.status(404).json({ erro: 'Chamado não encontrado.' });
     const a = (await pool.query('SELECT storage_key, nome_original FROM chamados_anexos WHERE id = $1 AND chamado_id = $2',
       [req.params.aid, req.params.id])).rows[0];
     if (!a) return res.status(404).json({ erro: 'Anexo não encontrado.' });
@@ -583,6 +594,23 @@ servico.get('/chamados/internos', async (req, res) => {
     res.json(r.rows);
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao listar os chamados internos', detalhe: err.message });
+  }
+});
+
+// GET /chamados/:id/detalhe?autor_email= — v10.4: o chamado inteiro para o Claude ler (dados, timeline, anexos e
+// histórico de status). Administrador total: qualquer chamado da empresa; os demais, só o seu chamado interno.
+servico.get('/chamados/:id/detalhe', async (req, res) => {
+  if (!/^\d+$/.test(String(req.params.id))) return res.status(400).json({ erro: 'Número de chamado inválido.' });
+  try {
+    req.body = { autor_email: req.query.autor_email };
+    const autor = await autorInterno(req);
+    if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
+    const admin = adminTotal(req, autor);
+    const ch = await chamadoAlvo(req, admin);
+    if (!ch) return res.status(404).json({ erro: admin ? 'Chamado não encontrado.' : 'Chamado interno não encontrado.' });
+    res.json(await detalheChamado(ch.id, { equipe: true }));
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao ler o chamado', detalhe: err.message });
   }
 });
 

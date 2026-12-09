@@ -22,6 +22,11 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.4', data: '2026-12-09', destaques: [
+      'O Conector SAP passa a ler o chamado inteiro: descrição, comentários da Marsh e do cliente, status e anexos',
+      'Quem usa licença do Conector lê só os chamados da própria empresa e não vê o histórico interno da equipe',
+      'Anexos de texto do chamado (como planilhas em CSV ou notas) podem ser baixados e lidos direto pelo Conector'
+    ] },
     { versao: 'v10.3', data: '2026-12-09', destaques: [
       'Portal do cliente: a lista de chamados abre só com os seus chamados em aberto, dos mais recentes para os mais antigos',
       'Novos filtros no portal: de quem (meus, todos da empresa ou uma pessoa), status, prioridade, origem (Conector SAP ou portal), período, busca por título ou número e ordem da lista. A escolha fica guardada para a próxima visita',
