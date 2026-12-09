@@ -12,7 +12,6 @@ if (!token || !usuario) {
 // ===== CONFIG =====
 const API = '/api';
 let todosOsChamados = [];
-let filtroAtivo = '';
 
 // ===== INIT =====
 document.addEventListener('DOMContentLoaded', () => {
@@ -727,18 +726,26 @@ async function salvarSids(e) {
   carregarContratosPortal();
 }
 
+// Carrega todos os chamados que a pessoa pode ver (a empresa toda; o usuário de vaga só os dele - o servidor
+// filtra), página a página. Os filtros da tela rodam aqui no navegador, então trocar filtro não vai ao servidor.
 async function carregarChamados() {
-  const res = await apiFetch(`${API}/chamados?limit=200`);
-  if (!res) return;
+  const lista = [];
+  for (let page = 1; page <= 50; page++) {
+    const res = await apiFetch(`${API}/chamados?limit=200&page=${page}`);
+    if (!res || !res.ok) { if (page === 1) return; break; }
+    const data = await res.json();
+    // API retorna { chamados, paginacao }; mantém compat com array antigo
+    const parte = Array.isArray(data) ? data : (data.chamados || []);
+    lista.push(...parte);
+    if (Array.isArray(data) || !data.paginacao || page >= data.paginacao.total_paginas) break;
+  }
+  todosOsChamados = lista;
 
-  const data = await res.json();
-  // API agora retorna { chamados, paginacao }; mantém compat com array antigo
-  todosOsChamados = Array.isArray(data) ? data : (data.chamados || []);
-
+  montarFiltroPessoas();
   atualizarStats();
   atualizarFaixaAprovacao();
-  // Mantém o filtro escolhido (ex.: depois de aprovar, a lista "aguardando aprovação" já sai sem o chamado)
-  renderChamados(filtrarLista(filtroAtivo));
+  // Mantém os filtros escolhidos (ex.: depois de aprovar, a lista "aguardando aprovação" já sai sem o chamado)
+  renderChamados(filtrarLista());
 }
 
 // Faixa "N chamados aguardando sua aprovação" (chamados abertos pelo Conector SAP)
@@ -754,9 +761,146 @@ function atualizarFaixaAprovacao() {
     <button type="button" class="cc-btn cc-btn-primario" onclick="filtrarChamados(null, '__aprovacao')">Ver ${n === 1 ? 'o chamado' : 'os chamados'}</button>`;
 }
 
-function filtrarLista(status) {
-  if (status === '__aprovacao') return todosOsChamados.filter(c => c.aprovacao_cliente === 'pendente');
-  return status ? todosOsChamados.filter(c => c.status === status) : todosOsChamados;
+// ===== FILTROS DOS CHAMADOS =====
+// Abre com "Meus chamados" + "Em aberto", mais recentes primeiro. A escolha (menos a busca) fica guardada no
+// navegador, por usuário. "Meus" = chamado.meu do servidor: abri no portal, o Conector abriu pela minha
+// licença ou o solicitante sou eu (e-mail). Pessoa = quem_abriu_chave (a mesma chave do filtro da equipe).
+const FILTROS_PADRAO_PORTAL = { busca: '', pessoa: 'meus', status: 'ativos', prioridade: '', origem: '', ordem: 'recentes', de: '', ate: '' };
+const CAMPOS_FILTRO_PORTAL = { busca: 'pf-busca', pessoa: 'pf-pessoa', status: 'pf-status', prioridade: 'pf-prioridade',
+  origem: 'pf-origem', ordem: 'pf-ordem', de: 'pf-data-de', ate: 'pf-data-ate' };
+const CHAVE_FILTROS_PORTAL = `portal.filtrosChamados.${usuario && usuario.id ? usuario.id : 'anon'}`;
+let filtrosPortal = (() => {
+  try {
+    const salvo = JSON.parse(localStorage.getItem(CHAVE_FILTROS_PORTAL) || 'null');
+    return { ...FILTROS_PADRAO_PORTAL, ...(salvo && typeof salvo === 'object' ? salvo : {}), busca: '' };
+  } catch { return { ...FILTROS_PADRAO_PORTAL }; }
+})();
+const STATUS_ATIVOS = ['aberto', 'em_andamento', 'aguardando_cliente'];
+const ORDEM_STATUS = { aberto: 1, em_andamento: 2, aguardando_cliente: 3, resolvido: 4, fechado: 5 };
+const ORDEM_PRIORIDADE = { critica: 1, alta: 2, media: 3, baixa: 4 };
+
+// Só o usuário de vaga não escolhe pessoa: ele já vê só os próprios chamados
+const escolhePessoa = () => acessoPortal.papel !== 'aluno';
+
+function montarFiltroPessoas() {
+  const sel = document.getElementById('pf-pessoa');
+  if (!sel) return;
+  if (!escolhePessoa()) { sel.hidden = true; filtrosPortal.pessoa = ''; aplicarFiltrosNaTela(); return; }
+  // Uma opção por pessoa que abriu chamado (menos eu), com o nome do chamado mais recente dela
+  const pessoas = new Map();
+  [...todosOsChamados].sort((a, b) => new Date(b.data_criacao) - new Date(a.data_criacao)).forEach(c => {
+    if (c.meu || !c.quem_abriu_chave || pessoas.has(c.quem_abriu_chave)) return;
+    pessoas.set(c.quem_abriu_chave, { nome: c.quem_abriu_nome || c.quem_abriu_chave.replace(/^nome:/, ''), total: 0 });
+  });
+  todosOsChamados.forEach(c => { const p = pessoas.get(c.quem_abriu_chave); if (p && !c.meu) p.total++; });
+  const ordenadas = [...pessoas.entries()].sort((a, b) => a[1].nome.localeCompare(b[1].nome, 'pt-BR'));
+  const meus = todosOsChamados.filter(c => c.meu).length;
+  sel.innerHTML = `
+    <option value="meus">Meus chamados (${meus})</option>
+    <option value="">Todos da empresa (${todosOsChamados.length})</option>
+    ${ordenadas.length ? `<optgroup label="Aberto por">${ordenadas.map(([chave, p]) =>
+      `<option value="p:${escapeHtml(chave)}">${escapeHtml(p.nome)} (${p.total})</option>`).join('')}</optgroup>` : ''}`;
+  // Pessoa guardada que não abriu mais nenhum chamado: volta para "Meus"
+  if (filtrosPortal.pessoa.startsWith('p:') && !pessoas.has(filtrosPortal.pessoa.slice(2))) filtrosPortal.pessoa = 'meus';
+  aplicarFiltrosNaTela();
+}
+
+function aplicarFiltrosNaTela() {
+  Object.entries(CAMPOS_FILTRO_PORTAL).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el && el.value !== filtrosPortal[k]) el.value = filtrosPortal[k];
+  });
+  const limpar = document.getElementById('pf-limpar');
+  if (limpar) {
+    const padrao = { ...FILTROS_PADRAO_PORTAL, pessoa: escolhePessoa() ? 'meus' : '' };
+    limpar.hidden = Object.keys(padrao).every(k => (filtrosPortal[k] || '') === (padrao[k] || ''));
+  }
+}
+
+function aoMudarFiltroPortal() {
+  Object.entries(CAMPOS_FILTRO_PORTAL).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el) filtrosPortal[k] = el.value || '';
+  });
+  if (!escolhePessoa()) filtrosPortal.pessoa = '';
+  const { busca, ...guardar } = filtrosPortal;
+  try { localStorage.setItem(CHAVE_FILTROS_PORTAL, JSON.stringify(guardar)); } catch { /* navegador sem espaço/privado */ }
+  aplicarFiltrosNaTela();
+  atualizarStats();
+  renderChamados(filtrarLista());
+}
+
+function limparFiltrosPortal() {
+  filtrosPortal = { ...FILTROS_PADRAO_PORTAL, pessoa: escolhePessoa() ? 'meus' : '' };
+  aplicarFiltrosNaTela();
+  aoMudarFiltroPortal();
+}
+
+// Cartões do Início: abrem a lista já no status do cartão (e na mesma pessoa escolhida)
+function abrirChamadosComStatus(status) {
+  filtrosPortal.status = status;
+  aplicarFiltrosNaTela();
+  aoMudarFiltroPortal();
+  mostrarTela('chamados');
+}
+
+// Faixa de aprovação: mostra os pendentes da empresa toda (quem aprova não precisa ter aberto o chamado)
+function filtrarChamados(_btn, status) {
+  filtrosPortal = { ...FILTROS_PADRAO_PORTAL, pessoa: '', status: status || '' };
+  aplicarFiltrosNaTela();
+  aoMudarFiltroPortal();
+  mostrarTela('chamados');
+}
+
+const dataBrasilia = d => (d ? new Date(d).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }) : '');
+
+function confereStatus(c, st) {
+  if (!st) return true;
+  if (st === 'ativos') return STATUS_ATIVOS.includes(c.status);
+  if (st === 'andamento') return c.status === 'em_andamento' || c.status === 'aguardando_cliente';
+  if (st === 'concluidos') return c.status === 'resolvido' || c.status === 'fechado';
+  if (st === '__aprovacao') return c.aprovacao_cliente === 'pendente';
+  return c.status === st;
+}
+
+function conferePessoa(c, pessoa) {
+  if (pessoa === 'meus') return !!c.meu;
+  if (pessoa && pessoa.startsWith('p:')) return !c.meu && c.quem_abriu_chave === pessoa.slice(2);
+  return true;
+}
+
+function filtrarLista() {
+  const f = filtrosPortal;
+  const busca = (f.busca || '').trim().toLowerCase();
+  const buscaId = busca.replace(/^#/, '');
+  const lista = todosOsChamados.filter(c => {
+    if (!conferePessoa(c, f.pessoa)) return false;
+    if (!confereStatus(c, f.status)) return false;
+    if (f.prioridade && c.prioridade !== f.prioridade) return false;
+    if (f.origem === 'conector' && c.origem !== 'conector') return false;
+    if (f.origem === 'portal' && c.origem === 'conector') return false;
+    if (f.de || f.ate) {
+      const d = dataBrasilia(c.data_criacao);
+      if (f.de && d < f.de) return false;
+      if (f.ate && d > f.ate) return false;
+    }
+    if (busca && String(c.id) !== buscaId && !(c.titulo || '').toLowerCase().includes(busca)
+      && !(c.descricao || '').toLowerCase().includes(busca)) return false;
+    return true;
+  });
+  const t = d => (d ? new Date(d).getTime() : 0);
+  const porData = (a, b) => t(b.data_criacao) - t(a.data_criacao);
+  const ordens = {
+    recentes: porData,
+    antigos: (a, b) => -porData(a, b),
+    prioridade: (a, b) => (ORDEM_PRIORIDADE[a.prioridade] || 9) - (ORDEM_PRIORIDADE[b.prioridade] || 9) || porData(a, b),
+    status: (a, b) => (ORDEM_STATUS[a.status] || 9) - (ORDEM_STATUS[b.status] || 9) || porData(a, b),
+    atualizados: (a, b) => t(b.data_atualizacao || b.data_criacao) - t(a.data_atualizacao || a.data_criacao)
+  };
+  lista.sort(ordens[f.ordem] || porData);
+  const cont = document.getElementById('pf-contador');
+  if (cont) cont.textContent = `${lista.length} de ${todosOsChamados.length} chamado${todosOsChamados.length === 1 ? '' : 's'}`;
+  return lista;
 }
 
 // Servidores SAP do chamado: os sistemas das licenças ativas do Conector da empresa (e do contrato vigente).
@@ -792,39 +936,39 @@ function renderServidoresChamado() {
 }
 
 // ===== STATS =====
+// Os números do Início seguem a pessoa escolhida no filtro (padrão: os meus chamados)
 function atualizarStats() {
-  const abertos = todosOsChamados.filter(c => c.status === 'aberto').length;
-  const andamento = todosOsChamados.filter(c => c.status === 'em_andamento' || c.status === 'aguardando_cliente').length;
-  const resolvidos = todosOsChamados.filter(c => c.status === 'resolvido' || c.status === 'fechado').length;
+  const base = todosOsChamados.filter(c => conferePessoa(c, filtrosPortal.pessoa));
+  const abertos = base.filter(c => c.status === 'aberto').length;
+  const andamento = base.filter(c => c.status === 'em_andamento' || c.status === 'aguardando_cliente').length;
+  const resolvidos = base.filter(c => c.status === 'resolvido' || c.status === 'fechado').length;
 
   document.getElementById('stat-abertos').textContent = abertos;
   document.getElementById('stat-andamento').textContent = andamento;
   document.getElementById('stat-resolvidos').textContent = resolvidos;
-  document.getElementById('stat-total').textContent = todosOsChamados.length;
+  document.getElementById('stat-total').textContent = base.length;
 }
 
 // ===== RENDER CHAMADOS =====
-function filtrarChamados(btn, status) {
-  document.querySelectorAll('.filtro-btn').forEach(b => b.classList.remove('active'));
-  if (btn) btn.classList.add('active');
-  filtroAtivo = status;
-  renderChamados(filtrarLista(status));
-}
-
 function renderChamados(lista) {
   const container = document.getElementById('lista-chamados');
 
   if (!lista.length) {
+    // Nada nos "meus": oferece ver os da empresa (quem pode escolher pessoa)
+    const sugerirEmpresa = escolhePessoa() && filtrosPortal.pessoa === 'meus' && todosOsChamados.some(c => !c.meu);
     container.innerHTML = `
       <div class="empty-state">
         <div class="icon">🎫</div>
-        <p>Nenhum chamado encontrado.</p>
+        <p>${filtrosPortal.pessoa === 'meus' ? 'Você não tem chamados com esses filtros.' : 'Nenhum chamado encontrado.'}</p>
+        ${sugerirEmpresa ? `<button type="button" class="filtro-btn" onclick="document.getElementById('pf-pessoa').value='';aoMudarFiltroPortal()">Ver os chamados da empresa</button>` : ''}
       </div>`;
     return;
   }
 
+  const verQuemAbriu = escolhePessoa();
   container.innerHTML = lista.map(ch => {
     const naoLidos = parseInt(ch.atendimentos_nao_lidos) || 0;
+    const quem = ch.quem_abriu_nome || ch.aberto_por_nome || ch.solicitante_nome;
     return `
     <div class="chamado-card${naoLidos > 0 ? ' has-novidade' : ''}" onclick="abrirDetalhe(${ch.id})">
       <div class="chamado-id">#${ch.id}</div>
@@ -837,6 +981,7 @@ function renderChamados(lista) {
         <div class="chamado-meta">
           ${ch.origem !== 'conector' && ch.sid ? `<span title="Servidor SAP">🖥 ${escapeHtml(ch.sid)}${ch.modulo ? ` · ${escapeHtml(ch.modulo)}` : ''}</span>` : ''}
           ${ch.tecnologia_nome ? `<span>💻 ${escapeHtml(ch.tecnologia_nome)}</span>` : ''}
+          ${verQuemAbriu && quem ? `<span title="Quem abriu">👤 ${ch.meu ? 'Você' : escapeHtml(quem)}</span>` : ''}
           <span>📅 ${formatData(ch.data_criacao)}</span>
           ${ch.total_atendimentos > 0 ? `<span>💬 ${ch.total_atendimentos} resposta(s)</span>` : ''}
           ${badgeSla(ch.sla)}

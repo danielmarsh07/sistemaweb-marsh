@@ -22,6 +22,12 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.3', data: '2026-12-09', destaques: [
+      'Portal do cliente: a lista de chamados abre só com os seus chamados em aberto, dos mais recentes para os mais antigos',
+      'Novos filtros no portal: de quem (meus, todos da empresa ou uma pessoa), status, prioridade, origem (Conector SAP ou portal), período, busca por título ou número e ordem da lista. A escolha fica guardada para a próxima visita',
+      'Cada chamado da lista mostra quem abriu, e os números do Início seguem a pessoa escolhida. Clicar num número abre a lista já filtrada',
+      'Quem usa licença do Conector continua vendo só os próprios chamados'
+    ] },
     { versao: 'v10.2', data: '2026-12-08', destaques: [
       'Registrar Atendimento com um campo só, "Ação": Comentário mantém o status; Em andamento, Aguardando cliente, Voltar para aberto, Resolvido e Fechado mudam o status, com descrição opcional',
       'Saíram os tipos "Contato com cliente" e "Escalamento" (escalar é trocar o responsável); o histórico antigo continua aparecendo como era',

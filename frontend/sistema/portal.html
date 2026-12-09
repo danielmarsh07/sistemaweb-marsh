@@ -1952,19 +1952,19 @@
           </div>
         </div>
         <div class="stats-grid" id="stats-chamados">
-          <div class="stat-card" role="button" tabindex="0" onclick="mostrarTela('chamados')">
+          <div class="stat-card" role="button" tabindex="0" onclick="abrirChamadosComStatus('aberto')">
             <div class="stat-icon"><svg class="icon"><use href="#i-ticket"/></svg></div>
             <div class="stat-content"><h3>Chamados abertos</h3><p id="stat-abertos" class="stat-number">0</p></div>
           </div>
-          <div class="stat-card" role="button" tabindex="0" onclick="mostrarTela('chamados')">
+          <div class="stat-card" role="button" tabindex="0" onclick="abrirChamadosComStatus('andamento')">
             <div class="stat-icon"><svg class="icon"><use href="#i-ticket"/></svg></div>
             <div class="stat-content"><h3>Em andamento</h3><p id="stat-andamento" class="stat-number">0</p></div>
           </div>
-          <div class="stat-card" role="button" tabindex="0" onclick="mostrarTela('chamados')">
+          <div class="stat-card" role="button" tabindex="0" onclick="abrirChamadosComStatus('concluidos')">
             <div class="stat-icon"><svg class="icon"><use href="#i-shield"/></svg></div>
             <div class="stat-content"><h3>Resolvidos</h3><p id="stat-resolvidos" class="stat-number">0</p></div>
           </div>
-          <div class="stat-card" role="button" tabindex="0" onclick="mostrarTela('chamados')">
+          <div class="stat-card" role="button" tabindex="0" onclick="abrirChamadosComStatus('')">
             <div class="stat-icon"><svg class="icon"><use href="#i-doc"/></svg></div>
             <div class="stat-content"><h3>Total de chamados</h3><p id="stat-total" class="stat-number">0</p></div>
           </div>
@@ -1980,13 +1980,50 @@
           <button type="button" class="btn btn-primary" onclick="abrirModalNovoChamado()">+ Novo chamado</button>
         </div>
         <div id="bloco-chamados">
-          <div class="section-header section-header-filtros">
-            <div class="filtros">
-              <button class="filtro-btn active" data-filtro="" onclick="filtrarChamados(this, '')">Todos</button>
-              <button class="filtro-btn" data-filtro="aberto" onclick="filtrarChamados(this, 'aberto')">Abertos</button>
-              <button class="filtro-btn" data-filtro="em_andamento" onclick="filtrarChamados(this, 'em_andamento')">Em andamento</button>
-              <button class="filtro-btn" data-filtro="resolvido" onclick="filtrarChamados(this, 'resolvido')">Resolvidos</button>
-            </div>
+          <!-- Filtros: abre com "Meus chamados" + "Em aberto"; a escolha fica guardada no navegador (portal-script.js) -->
+          <div class="filtros-bar" id="filtros-chamados-portal">
+            <input type="search" id="pf-busca" class="filtro-select" placeholder="Buscar por título, descrição ou #ID..."
+                   style="min-width:220px; flex:1" oninput="aoMudarFiltroPortal()" aria-label="Buscar chamado">
+            <select id="pf-pessoa" class="filtro-select" onchange="aoMudarFiltroPortal()" aria-label="De quem"
+                    title="Quem abriu o chamado (pelo portal ou pelo Conector SAP)">
+              <option value="meus">Meus chamados</option>
+              <option value="">Todos da empresa</option>
+            </select>
+            <select id="pf-status" class="filtro-select" onchange="aoMudarFiltroPortal()" aria-label="Status">
+              <option value="ativos">Em aberto (não concluídos)</option>
+              <option value="">Todos os status</option>
+              <option value="aberto">Aberto</option>
+              <option value="em_andamento">Em andamento</option>
+              <option value="aguardando_cliente">Aguardando cliente</option>
+              <option value="andamento">Em andamento ou aguardando cliente</option>
+              <option value="concluidos">Concluídos (resolvido ou fechado)</option>
+              <option value="resolvido">Resolvido</option>
+              <option value="fechado">Fechado</option>
+              <option value="__aprovacao">Aguardando aprovação</option>
+            </select>
+            <select id="pf-prioridade" class="filtro-select" onchange="aoMudarFiltroPortal()" aria-label="Prioridade">
+              <option value="">Todas as prioridades</option>
+              <option value="critica">Crítica</option>
+              <option value="alta">Alta</option>
+              <option value="media">Média</option>
+              <option value="baixa">Baixa</option>
+            </select>
+            <select id="pf-origem" class="filtro-select" onchange="aoMudarFiltroPortal()" aria-label="Origem">
+              <option value="">Todas as origens</option>
+              <option value="conector">Conector SAP</option>
+              <option value="portal">Portal e Marsh</option>
+            </select>
+            <select id="pf-ordem" class="filtro-select" onchange="aoMudarFiltroPortal()" aria-label="Ordenar">
+              <option value="recentes">Mais recentes primeiro</option>
+              <option value="antigos">Mais antigos primeiro</option>
+              <option value="prioridade">Prioridade</option>
+              <option value="status">Status</option>
+              <option value="atualizados">Atualizados por último</option>
+            </select>
+            <label class="filtros-label">De <input type="date" id="pf-data-de" class="filtro-select" onchange="aoMudarFiltroPortal()"></label>
+            <label class="filtros-label">Até <input type="date" id="pf-data-ate" class="filtro-select" onchange="aoMudarFiltroPortal()"></label>
+            <button type="button" class="filtro-btn" id="pf-limpar" onclick="limparFiltrosPortal()" hidden>Limpar filtros</button>
+            <span class="filtros-contador" id="pf-contador"></span>
           </div>
           <div id="faixa-aprovacao" class="cc-faixa-aprovacao" hidden></div>
           <div id="lista-chamados">

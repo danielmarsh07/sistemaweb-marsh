@@ -186,6 +186,12 @@ router.get('/', async (req, res) => {
         t.nome as tecnologia_nome,
         u1.nome as aberto_por_nome,
         ${SQL_NOME_PESSOA} AS quem_abriu_nome,
+        ${SQL_CHAVE_PESSOA} AS quem_abriu_chave,
+        -- Chamado de quem está vendo: abriu no portal, o Conector abriu pela licença dele ou a pessoa (e-mail) é ele.
+        -- O portal do cliente usa para "Meus chamados" e o filtro de pessoa (sempre dentro da própria empresa).
+        -- (COALESCE: chamado sem licença daria NULL no IN da condição, e a tela espera true/false)
+        COALESCE(${condicaoProprios(usuarioIdx)} OR ${SQL_CHAVE_PESSOA} =
+          (SELECT LOWER(TRIM(ue.email)) FROM usuarios ue WHERE ue.id = $${usuarioIdx}), FALSE) AS meu,
         u2.nome as atribuido_para_nome,
         u3.nome as atualizado_por_nome,
         (SELECT COUNT(*) FROM atendimentos a WHERE a.chamado_id = ch.id) as total_atendimentos,
