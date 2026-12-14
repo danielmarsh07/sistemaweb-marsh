@@ -22,6 +22,9 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.9', data: '2026-12-14', destaques: [
+      'Portal do cliente: o detalhe do chamado ganha o fundo do tema e cada parte (resumo, Conector, anexos, histórico e comentário) num cartão, como no painel'
+    ] },
     { versao: 'v10.8', data: '2026-12-14', destaques: [
       'A lista de Chamados do painel abre sempre filtrada em "Em aberto" (aberto, em andamento e aguardando cliente) e nos últimos 40 dias',
       'Novo status no filtro: "Em aberto (não concluídos)"'

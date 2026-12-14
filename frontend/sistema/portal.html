@@ -1857,7 +1857,9 @@
         padding: 0;
         align-items: stretch;
         justify-content: stretch;
-        background: var(--bg-main);
+        /* Mesmo fundo do tema que o corpo da página (no Sereno, a "fita" de linhas), não uma cor lisa */
+        background: inherit;
+        background-color: var(--bg-main);
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
       }
@@ -1870,6 +1872,25 @@
         border: 0;
         box-shadow: none;
         animation: none;
+        background: transparent;
+      }
+      /* Sem a caixa da janela, cada parte vira um cartão sobre o fundo do tema */
+      :root .modal-pagina .chamado-info-grid,
+      :root .modal-pagina .timeline,
+      :root .modal-pagina .form-comentario,
+      :root .modal-pagina .bloco-anexos,
+      :root .modal-pagina .bloco-concluido {
+        background: var(--bg-card-solid, #fff);
+        border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+        border-radius: 10px;
+        box-shadow: var(--shadow, 0 1px 3px rgba(15, 23, 42, 0.08));
+        padding: 14px 20px;
+        margin-bottom: 1.25rem;
+      }
+      :root .modal-pagina .chamado-info-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+      /* Sereno: resumo em cartão claro com leve tom azul da marca (igual ao painel) */
+      :root[data-theme="sereno"] .modal-pagina .chamado-info-grid {
+        background: linear-gradient(180deg, var(--bg-card) 0%, var(--primary-soft, #e3effc) 260%);
       }
       :root .modal-pagina .modal-body { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.75rem; }
       :root .modal-pagina .modal-top { justify-content: flex-start; gap: 14px; padding: 14px 24px; }
