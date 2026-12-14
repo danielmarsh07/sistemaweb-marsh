@@ -64,6 +64,9 @@ router.get('/minhas-faturas', async (req, res) => {
         [clienteId, req.usuario.id]);
       daEmpresa = g.rows[0].eu === true || g.rows[0].total === 0;
     }
+    // v11.1 (decisão do Daniel): o portal não mostra mais as faturas da empresa a nenhum gestor/administrador;
+    // ficam só as compras da própria pessoa na loja. As faturas da empresa continuam indo por e-mail.
+    daEmpresa = false;
     const r = await pool.query(
       `SELECT f.id, to_char(f.competencia, 'YYYY-MM-DD') AS competencia, f.descricao, f.valor::float AS valor,
               to_char(f.data_vencimento, 'YYYY-MM-DD') AS data_vencimento, f.status,

@@ -619,6 +619,28 @@ router.post('/:id/vagas/:vid/convite', async (req, res) => {
   } catch (err) { responderErro(res, err, 'Erro ao reenviar o convite'); }
 });
 
+// POST /:id/vagas/:vid/aceitar — dá o convite pendente da licença como aceito (o mesmo que o primeiro login da
+// pessoa faz): a licença passa a valer já, sem esperar a pessoa criar a senha. A conta e o link de senha continuam.
+router.post('/:id/vagas/:vid/aceitar', async (req, res) => {
+  try {
+    const k = await contratoDaEmpresa(req);
+    if (!k) return res.status(404).json({ erro: 'Contrato não encontrado.' });
+    const v = (await pool.query(
+      `UPDATE contratos_conector_vagas SET estado = 'ativa', convidado_em = NULL
+       WHERE id = $1 AND contrato_id = $2 AND ativo AND estado = 'convidada' RETURNING id, perfil, usuario_id`,
+      [req.params.vid, k.id])).rows[0];
+    if (!v) return res.status(400).json({ erro: 'Esta licença não tem convite pendente.' });
+    await require('../services/auditoria').registrar({ empresa_id: emp(req), usuario_id: req.usuario.id,
+      acao: 'vaga.convite_aceito_pelo_admin', entidade: 'vaga_conector', entidade_id: v.id,
+      depois: { contrato_id: k.id, perfil: v.perfil, usuario_id: v.usuario_id, estado: 'ativa' } });
+    await cert.sincronizarContrato(k.id);
+    await depoisDeOcupar({ usuario: { id: v.usuario_id } });
+    const u = (await pool.query('SELECT nome FROM usuarios WHERE id = $1', [v.usuario_id])).rows[0];
+    res.json({ mensagem: `Convite de ${u ? u.nome : 'a pessoa'} dado como aceito: a licença já vale. `
+      + 'Para entrar no portal a pessoa ainda cria a senha (link do convite ou "Esqueci a senha").' });
+  } catch (err) { responderErro(res, err, 'Erro ao dar o convite como aceito'); }
+});
+
 router.put('/:id/conexoes', async (req, res) => {
   try {
     const k = await contratoDaEmpresa(req);

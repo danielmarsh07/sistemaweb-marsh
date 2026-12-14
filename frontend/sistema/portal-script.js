@@ -769,9 +769,12 @@ const FILTROS_PADRAO_PORTAL = { busca: '', pessoa: 'meus', status: 'ativos', pri
 const CAMPOS_FILTRO_PORTAL = { busca: 'pf-busca', pessoa: 'pf-pessoa', status: 'pf-status', prioridade: 'pf-prioridade',
   origem: 'pf-origem', ordem: 'pf-ordem', de: 'pf-data-de', ate: 'pf-data-ate' };
 const CHAVE_FILTROS_PORTAL = `portal.filtrosChamados.${usuario && usuario.id ? usuario.id : 'anon'}`;
+// Pessoa guardada pelo próprio usuário? Se não, o padrão depende do papel (pessoaPadraoPortal), conhecido só depois de /eu
+let pessoaGuardadaPortal = false;
 let filtrosPortal = (() => {
   try {
     const salvo = JSON.parse(localStorage.getItem(CHAVE_FILTROS_PORTAL) || 'null');
+    pessoaGuardadaPortal = !!(salvo && typeof salvo === 'object' && 'pessoa' in salvo);
     return { ...FILTROS_PADRAO_PORTAL, ...(salvo && typeof salvo === 'object' ? salvo : {}), busca: '' };
   } catch { return { ...FILTROS_PADRAO_PORTAL }; }
 })();
@@ -781,11 +784,14 @@ const ORDEM_PRIORIDADE = { critica: 1, alta: 2, media: 3, baixa: 4 };
 
 // Só o usuário de vaga não escolhe pessoa: ele já vê só os próprios chamados
 const escolhePessoa = () => acessoPortal.papel !== 'aluno';
+// Administrador da empresa (gestor) abre em "Todos da empresa": ele acompanha a equipe; os demais em "Meus chamados"
+const pessoaPadraoPortal = () => (!escolhePessoa() || acessoPortal.gestor) ? '' : 'meus';
 
 function montarFiltroPessoas() {
   const sel = document.getElementById('pf-pessoa');
   if (!sel) return;
   if (!escolhePessoa()) { sel.hidden = true; filtrosPortal.pessoa = ''; aplicarFiltrosNaTela(); return; }
+  if (!pessoaGuardadaPortal) filtrosPortal.pessoa = pessoaPadraoPortal();
   // Uma opção por pessoa que abriu chamado (menos eu), com o nome do chamado mais recente dela
   const pessoas = new Map();
   [...todosOsChamados].sort((a, b) => new Date(b.data_criacao) - new Date(a.data_criacao)).forEach(c => {
@@ -801,7 +807,7 @@ function montarFiltroPessoas() {
     ${ordenadas.length ? `<optgroup label="Aberto por">${ordenadas.map(([chave, p]) =>
       `<option value="p:${escapeHtml(chave)}">${escapeHtml(p.nome)} (${p.total})</option>`).join('')}</optgroup>` : ''}`;
   // Pessoa guardada que não abriu mais nenhum chamado: volta para "Meus"
-  if (filtrosPortal.pessoa.startsWith('p:') && !pessoas.has(filtrosPortal.pessoa.slice(2))) filtrosPortal.pessoa = 'meus';
+  if (filtrosPortal.pessoa.startsWith('p:') && !pessoas.has(filtrosPortal.pessoa.slice(2))) filtrosPortal.pessoa = pessoaPadraoPortal();
   aplicarFiltrosNaTela();
 }
 
@@ -812,7 +818,7 @@ function aplicarFiltrosNaTela() {
   });
   const limpar = document.getElementById('pf-limpar');
   if (limpar) {
-    const padrao = { ...FILTROS_PADRAO_PORTAL, pessoa: escolhePessoa() ? 'meus' : '' };
+    const padrao = { ...FILTROS_PADRAO_PORTAL, pessoa: pessoaPadraoPortal() };
     limpar.hidden = Object.keys(padrao).every(k => (filtrosPortal[k] || '') === (padrao[k] || ''));
   }
 }
@@ -825,13 +831,14 @@ function aoMudarFiltroPortal() {
   if (!escolhePessoa()) filtrosPortal.pessoa = '';
   const { busca, ...guardar } = filtrosPortal;
   try { localStorage.setItem(CHAVE_FILTROS_PORTAL, JSON.stringify(guardar)); } catch { /* navegador sem espaço/privado */ }
+  pessoaGuardadaPortal = true;
   aplicarFiltrosNaTela();
   atualizarStats();
   renderChamados(filtrarLista());
 }
 
 function limparFiltrosPortal() {
-  filtrosPortal = { ...FILTROS_PADRAO_PORTAL, pessoa: escolhePessoa() ? 'meus' : '' };
+  filtrosPortal = { ...FILTROS_PADRAO_PORTAL, pessoa: pessoaPadraoPortal() };
   aplicarFiltrosNaTela();
   aoMudarFiltroPortal();
 }

@@ -197,6 +197,7 @@ async function abrirContratoConector(id, manterAberto) {
     const mudar = k.status !== 'cancelado' ? `<button class="btn btn-secondary btn-sm" onclick="mudarPerfilVagaAdmin(${v.id}, '${v.perfil}')">Mudar perfil</button>` : '';
     const acoes = v.usuario_id
       ? `${v.eh_gestor ? '' : `<button class="btn btn-secondary btn-sm" onclick="conviteVagaAdmin(${v.id})">Reenviar convite</button>`}
+         ${v.estado === 'convidada' ? `<button class="btn btn-secondary btn-sm" title="A licença passa a valer já, como se a pessoa tivesse aceitado o convite" onclick="aceitarConviteVagaAdmin(${v.id})">Dar convite como aceito</button>` : ''}
          <button class="btn btn-secondary btn-sm" onclick="liberarVagaAdmin(${v.id})">Liberar</button> ${mudar}`
       : `<button class="btn btn-secondary btn-sm" onclick="ocuparVagaAdmin(${v.id})">Passar para alguém</button>
          <button class="btn btn-secondary btn-sm" onclick="ocuparVagaAdmin(${v.id}, true)">Gestor ocupa</button> ${mudar}
@@ -445,6 +446,15 @@ async function mudarPerfilVagaAdmin(vagaId, atual) {
 async function conviteVagaAdmin(vagaId) {
   const r = await acaoContrato(`/vagas/${vagaId}/convite`);
   if (r) alert(r.mensagem);
+}
+
+// Convite pendente dado como aceito pelo admin: a licença vale já (a pessoa ainda cria a senha para entrar)
+async function aceitarConviteVagaAdmin(vagaId) {
+  if (!confirm('Dar o convite desta licença como aceito? A licença passa a valer agora, sem esperar a pessoa criar a senha.')) return;
+  const r = await acaoContrato(`/vagas/${vagaId}/aceitar`);
+  if (!r) return;
+  alert(r.mensagem);
+  recarregarContrato();
 }
 
 async function reenviarConviteGestor() {

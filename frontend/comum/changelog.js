@@ -22,6 +22,11 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.1', data: '2026-12-14', destaques: [
+      'Portal: o administrador da empresa abre a lista de chamados em "Todos da empresa", para acompanhar a equipe',
+      'Portal: o Financeiro (faturas da empresa) não aparece mais para gestores; as faturas continuam chegando por e-mail',
+      'Contratos do Conector: botão "Dar convite como aceito" na licença com convite pendente, para a licença valer na hora'
+    ] },
     { versao: 'v11.0', data: '2026-12-14', destaques: [
       'Gerente da equipe pelo Conector SAP: o gestor do contrato ou administrador da empresa, pedindo "meus chamados, todos" ao Claude, acompanha os chamados de todas as licenças do contrato',
       'A lista de chamados do Conector passa a trazer quem abriu cada chamado'
