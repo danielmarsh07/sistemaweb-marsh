@@ -46,3 +46,4 @@ async function chamadosDoAluno(req, res, next) {
 
 module.exports = chamadosDoAluno;
 module.exports.condicaoProprios = condicaoProprios;
+module.exports.chamadoDaRequisicao = chamadoDaRequisicao;

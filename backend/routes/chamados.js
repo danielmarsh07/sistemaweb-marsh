@@ -7,6 +7,7 @@ const { registrarAtendimento, AtendimentoErro } = require('../services/atendimen
 const storage = require('../services/storage');
 const sap = require('../services/sap');
 const { condicaoProprios } = require('../middleware/chamados-do-aluno');
+const { condicaoTecnico } = require('../middleware/escopo-tecnico');
 
 // Ordenação da listagem (?ordem=coluna&direcao=asc|desc). Lista fechada: nada do usuário entra cru no SQL.
 const ORDENS_CHAMADOS = {
@@ -146,6 +147,8 @@ router.get('/', async (req, res) => {
     }
     // Usuário de vaga do Conector: só os próprios chamados (middleware chamados-do-aluno)
     if (req.soProprios) { where += ` AND ${condicaoProprios(idx++)}`; whereParams.push(req.usuario.id); }
+    // Perfil Técnico: só os chamados dele (middleware escopo-tecnico)
+    if (req.soDoTecnico) { where += ` AND ${condicaoTecnico(idx++)}`; whereParams.push(req.usuario.id); }
     if (status) { where += ` AND ch.status = $${idx++}`; whereParams.push(status); }
     if (prioridade) { where += ` AND ch.prioridade = $${idx++}`; whereParams.push(prioridade); }
     if (!isCliente && cliente_id) { where += ` AND ch.cliente_id = $${idx++}`; whereParams.push(cliente_id); }
@@ -248,8 +251,9 @@ router.get('/fila-conector', async (req, res) => {
        LEFT JOIN usuarios u2 ON u2.id = ch.atribuido_para_usuario_id
        WHERE ch.empresa_id = $1 AND ch.ativo = TRUE AND ch.origem = 'conector'
          AND ch.aprovacao_cliente = 'aprovado' AND ch.status IN ('aberto', 'em_andamento')
+         ${req.soDoTecnico ? `AND ${condicaoTecnico(2)}` : ''}
        ORDER BY ch.data_abertura ASC, ch.id ASC`,
-      [empresa_id]);
+      req.soDoTecnico ? [empresa_id, req.usuario.id] : [empresa_id]);
     res.json(r.rows.map(ch => ({ ...ch, numero: `#${ch.id}`, sla: calcularSla(ch) })));
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao buscar a fila do conector', detalhe: err.message });
@@ -272,11 +276,12 @@ router.get('/solicitantes', async (req, res) => {
               COUNT(*) FILTER (WHERE p.status IN ('resolvido', 'fechado'))::int AS fechados,
               COUNT(*)::int AS total
        FROM (SELECT ${SQL_CHAVE_PESSOA} AS email, ch.status, ch.data_abertura, ${SQL_NOME_PESSOA} AS nome
-             FROM chamados ch WHERE ch.empresa_id = $1 AND ch.ativo = TRUE) p
+             FROM chamados ch WHERE ch.empresa_id = $1 AND ch.ativo = TRUE
+               ${req.soDoTecnico ? `AND ${condicaoTecnico(2)}` : ''}) p
        WHERE p.email IS NOT NULL AND p.email <> ''
        GROUP BY p.email
        ORDER BY LOWER(COALESCE((ARRAY_AGG(p.nome ORDER BY p.data_abertura DESC NULLS LAST) FILTER (WHERE p.nome IS NOT NULL))[1], p.email))`,
-      [empresa_id]);
+      req.soDoTecnico ? [empresa_id, req.usuario.id] : [empresa_id]);
     res.json(r.rows);
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao listar quem abriu chamados', detalhe: err.message });

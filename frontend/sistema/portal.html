@@ -1847,6 +1847,51 @@
     @media (max-width: 768px) {
       .portal-atalhos { grid-template-columns: 1fr; }
     }
+    /* Modal em modo página (detalhe do chamado): no desktop ocupa toda a área à direita do menu,
+       sem fundo escurecido nem cantos de janela, para os textos usarem a largura da tela.
+       No celular (< 769px) continua a janela de sempre. */
+    .btn-voltar-pagina { display: none; }
+    @media (min-width: 769px) {
+      :root .modal-overlay.modal-pagina.show {
+        left: 220px;
+        padding: 0;
+        align-items: stretch;
+        justify-content: stretch;
+        background: var(--bg-main);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+      :root .modal-overlay.modal-pagina .modal-box {
+        width: 100%;
+        max-width: none;
+        height: 100vh;
+        max-height: 100vh;
+        border-radius: 0;
+        border: 0;
+        box-shadow: none;
+        animation: none;
+      }
+      :root .modal-pagina .modal-body { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.75rem; }
+      :root .modal-pagina .modal-top { justify-content: flex-start; gap: 14px; padding: 14px 24px; }
+      :root .modal-pagina .modal-top h3 { flex: 1; font-size: 1.05rem; }
+      :root .modal-pagina .btn-voltar-pagina {
+        display: inline-block;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+        background: transparent;
+        color: var(--text-main, inherit);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      :root .modal-pagina .btn-voltar-pagina:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
+      /* Com a página larga, pedido e especificação não precisam de rolagem curta */
+      :root .modal-pagina .cc-pedido { max-height: none; }
+      :root .modal-pagina .cc-md { max-height: 75vh; }
+    }
   </style>
 </head>
 <body class="portal">
@@ -2151,9 +2196,11 @@
   </div>
 
   <!-- MODAL: DETALHE DO CHAMADO -->
-  <div class="modal-overlay" id="modal-detalhe">
+  <!-- No desktop abre como página (modal-pagina: ocupa a área à direita do menu, estilos no <style> acima) -->
+  <div class="modal-overlay modal-pagina" id="modal-detalhe">
     <div class="modal-box">
       <div class="modal-top">
+        <button type="button" class="btn-voltar-pagina" onclick="fecharModal('modal-detalhe')" title="Voltar aos chamados (Esc)">&larr; Chamados</button>
         <h3 id="detalhe-titulo">Chamado #0</h3>
         <button class="btn-fechar" onclick="fecharModal('modal-detalhe')">&times;</button>
       </div>

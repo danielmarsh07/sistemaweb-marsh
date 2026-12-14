@@ -1889,6 +1889,55 @@ tbody tr:last-child td {
   #modal-contrato-conector .modal-lg,
   #modal-contrato-cursos .modal-lg { max-width: 980px !important; width: 96vw; }
 }
+/* Modal em modo página (detalhe do chamado): no desktop ocupa toda a área à direita do menu,
+   sem fundo escurecido nem cantos de janela, para os textos usarem a largura da tela.
+   No celular (< 769px) continua a gaveta subindo de baixo. */
+.btn-voltar-pagina { display: none; }
+@media (min-width: 769px) {
+  :root .modal.modal-pagina.show {
+    left: 220px;
+    align-items: stretch;
+    justify-content: stretch;
+    background: var(--bg-main);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+  :root .modal-pagina .modal-content.modal-lg {
+    width: 100%;
+    max-width: none !important;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  :root .modal-pagina .modal-content.modal-lg > :not(.modal-header) {
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  :root .modal-pagina .modal-content.modal-lg > .detalhe-chamado-info { margin: 1rem auto; width: calc(100% - 2.5rem); }
+  :root .modal-pagina .modal-header { padding: 14px 24px; gap: 14px; justify-content: flex-start; }
+  :root .modal-pagina .modal-header h3 { flex: 1; font-size: 17px; }
+  :root .modal-pagina .btn-voltar-pagina {
+    display: inline-block;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+    background: transparent;
+    color: var(--text-main, inherit);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  :root .modal-pagina .btn-voltar-pagina:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
+  /* Com a página larga, pedido e especificação não precisam de rolagem curta */
+  :root .modal-pagina .cc-pedido { max-height: none; }
+  :root .modal-pagina .cc-md { max-height: 75vh; }
+}
 #modal-contrato-conector .td-acoes,
 #modal-contrato-cursos .td-acoes { white-space: normal; }
 #modal-contrato-conector .td-acoes .btn,
@@ -3942,6 +3991,8 @@ svg.icon {
   font-size: 0.72rem; font-weight: 700; line-height: 20px; color: #fff; background: #b42318;
 }
 .nav-badge[hidden] { display: none; }
+/* Itens escondidos pelo perfil (ex.: Técnico) e cards financeiros da visão geral: o display dos componentes anulava o hidden */
+.nav-link[hidden], .nav-group[hidden], .bottom-nav-item[hidden], .stat-card[hidden], .dash-fin[hidden] { display: none !important; }
 .alertas-lista { display: grid; gap: 10px; }
 .alerta-item { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); border-left: 4px solid #b42318; background: var(--bg-card-solid, #fff); }
 .alerta-aviso { border-left-color: #b7791f; }

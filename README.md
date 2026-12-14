@@ -146,7 +146,7 @@ Exclusiva do **super usuário** (`usuarios.super_usuario`, o dono do sistema): a
 |---|---|
 | `admin_sistema` | Acesso total a todas as empresas |
 | `admin_empresa` | Acesso total à sua empresa |
-| `tecnico` | Acesso ao painel sem gestão de usuários |
+| `tecnico` | Só os próprios dados e chamados: atribuídos a ele, abertos por ele ou dos clientes que atende (`usuarios_clientes_atendidos`). Menu: Visão geral, Chamados, Configurações, Roteiro e Versões. Regras em `backend/middleware/escopo-tecnico.js` |
 | `cliente` | Acesso apenas ao portal do cliente |
 
 O perfil é armazenado no JWT e validado em todas as rotas protegidas.

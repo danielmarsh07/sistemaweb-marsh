@@ -65,6 +65,8 @@ const contratosConectorRoutes = require('./backend/routes/contratos-conector');
 const contratosCursosRoutes = require('./backend/routes/contratos-cursos');
 const bloquearAluno = require('./backend/middleware/bloquear-aluno');
 const chamadosDoAluno = require('./backend/middleware/chamados-do-aluno');
+// Perfil Técnico: só os próprios dados e chamados (atribuídos a ele, abertos por ele ou dos clientes que atende)
+const tec = require('./backend/middleware/escopo-tecnico');
 const lojaRoutes = require('./backend/routes/loja');
 const agenteRoutes = require('./backend/routes/agente');
 const consumoIaRoutes = require('./backend/routes/consumo-ia');
@@ -78,21 +80,21 @@ app.use('/api/publico', publicoRoutes); // lead do site e proposta por link (tok
 app.use('/api/agente-servico', agenteRoutes.servico); // agente ABAP: autentica pela chave do agente (MRSH-AG-...)
 
 // Rotas protegidas
-app.use('/api/empresas', autenticar, apenasEquipe, empresasRoutes); // portal do cliente não acessa
-app.use('/api/clientes', autenticar, apenasEquipe, clientesRoutes); // portal do cliente não acessa
-app.use('/api/fornecedores', autenticar, apenasEquipe, fornecedoresRoutes); // portal do cliente não acessa
-app.use('/api/transacoes', autenticar, apenasEquipe, transacoesRoutes); // portal do cliente não acessa
-app.use('/api/categorias-transacao', autenticar, apenasEquipe, categoriasTransacaoRoutes); // portal do cliente não acessa
-app.use('/api/tecnologias', autenticar, tecnologiasRoutes);
+app.use('/api/empresas', autenticar, apenasEquipe, tec.empresasDoTecnico, empresasRoutes); // portal do cliente não acessa
+app.use('/api/clientes', autenticar, apenasEquipe, tec.clientesDoTecnico, clientesRoutes); // portal do cliente não acessa
+app.use('/api/fornecedores', autenticar, tec.apenasAdmin, fornecedoresRoutes); // portal do cliente não acessa
+app.use('/api/transacoes', autenticar, tec.apenasAdmin, transacoesRoutes); // portal do cliente não acessa
+app.use('/api/categorias-transacao', autenticar, tec.apenasAdmin, categoriasTransacaoRoutes); // portal do cliente não acessa
+app.use('/api/tecnologias', autenticar, tec.tecnologiasDoTecnico, tecnologiasRoutes);
 // bloquearAluno: usuário de vaga do Conector só usa os próprios treinamentos;
 // chamadosDoAluno: nos chamados, ele abre e acompanha só os próprios (os da empresa ficam com o gestor)
-app.use('/api/chamados', autenticar, chamadosDoAluno, chamadosRoutes);
-app.use('/api/chamados', autenticar, chamadosDoAluno, anexosRoutes); // anexos sob /api/chamados/:id/anexos
-app.use('/api/atendimentos', autenticar, chamadosDoAluno, atendimentosRoutes);
+app.use('/api/chamados', autenticar, chamadosDoAluno, tec.chamadosDoTecnico, chamadosRoutes);
+app.use('/api/chamados', autenticar, chamadosDoAluno, tec.chamadosDoTecnico, anexosRoutes); // anexos sob /api/chamados/:id/anexos
+app.use('/api/atendimentos', autenticar, chamadosDoAluno, tec.chamadosDoTecnico, atendimentosRoutes);
 app.use('/api/usuarios', autenticar, usuariosRoutes);
 app.use('/api/assistente', autenticar, bloquearAluno, assistenteRoutes);
 app.use('/api/licencas', autenticar, bloquearAluno, licencasRoutes);
-app.use('/api/agente', autenticar, apenasEquipe, agenteRoutes.equipe); // análise interna e chave do agente ABAP
+app.use('/api/agente', autenticar, apenasEquipe, tec.agenteDoTecnico, agenteRoutes.equipe); // análise interna e chave do agente ABAP
 app.use('/api/consumo-ia', autenticar, apenasEquipe, consumoIaRoutes); // Financeiro → Consumo de IA (só admin)
 app.use('/api/treinamentos', autenticar, treinamentosRoutes);
 app.use('/api/contratos-conector', autenticar, contratosConectorRoutes);

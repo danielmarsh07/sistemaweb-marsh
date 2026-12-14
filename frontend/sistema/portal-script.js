@@ -2043,6 +2043,18 @@ document.querySelectorAll('.modal-overlay').forEach(m => {
   });
 });
 
+// Modal em modo página (detalhe do chamado): Esc volta para a lista, se nada estiver aberto por cima
+// (outra janela, foto de anexo) e o foco não estiver num campo de texto.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const pagina = document.querySelector('.modal-overlay.modal-pagina.show');
+  if (!pagina) return;
+  if (document.querySelectorAll('.modal-overlay.show').length > 1) return;
+  if (document.querySelector('.lightbox.show')) return;
+  if (e.target.closest && e.target.closest('input, textarea, select')) return;
+  pagina.classList.remove('show');
+});
+
 // ===== ESCAPE HTML =====
 // Usado em todo lugar onde dado vindo do usuário (titulo, descricao, nomes, anexos, comentários etc)
 // é interpolado em template string que vai para innerHTML. Protege contra XSS persistente.

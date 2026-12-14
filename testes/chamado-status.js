@@ -20,6 +20,8 @@ const ok = (c, msg) => console.log(c ? 'OK  ' : 'FAIL', msg);
   const uA = await novoUsuario('Cliente A Status', 'cliente', cliA);
   const uB = await novoUsuario('Cliente B Status', 'cliente', cliB);
   const uT = await novoUsuario('Tecnico Status', 'tecnico', null);
+  // v10.6: técnico só mexe nos chamados dele; aqui ele atende o cliente A
+  await pool.query('INSERT INTO usuarios_clientes_atendidos (usuario_id, cliente_id) VALUES ($1, $2)', [uT, cliA]);
   const assinar = p => jwt.sign(p, process.env.JWT_SECRET, { expiresIn: '10m' });
   const tokA = assinar({ id: uA, tipo: 'cliente', empresa_id: 1, cliente_id: cliA, nome: 'Cliente A Status' });
   const tokB = assinar({ id: uB, tipo: 'cliente', empresa_id: 1, cliente_id: cliB, nome: 'Cliente B Status' });
@@ -68,6 +70,7 @@ const ok = (c, msg) => console.log(c ? 'OK  ' : 'FAIL', msg);
     await pool.query('DELETE FROM atendimentos WHERE chamado_id = $1', [chId]);
     await pool.query('DELETE FROM chamados_status_log WHERE chamado_id = $1', [chId]);
     await pool.query('DELETE FROM chamados WHERE id = $1', [chId]);
+    await pool.query('DELETE FROM usuarios_clientes_atendidos WHERE usuario_id = $1', [uT]);
     await pool.query('DELETE FROM usuarios WHERE id = ANY($1)', [[uA, uB, uT]]);
     await pool.query('DELETE FROM clientes WHERE id = ANY($1)', [[cliA, cliB]]);
     await pool.end();

@@ -22,6 +22,13 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.6', data: '2026-12-14', destaques: [
+      'Perfil Técnico só vê os seus dados e os seus chamados: os atribuídos a ele, os que ele abriu e os dos clientes que atende (ficha do usuário > Clientes que atende)',
+      'Para o Técnico, o menu fica com Visão geral, Chamados, Configurações, Roteiro de uso e Versões; cadastros, comercial, financeiro, marketing, alertas e usuários ficam fechados',
+      'Corrigido: os cards financeiros da Visão geral apareciam (com o valor oculto) para quem não é administrador',
+      'O detalhe do chamado agora abre como uma página inteira no computador, no painel e no portal do cliente: os textos (pedido, especificação, histórico) usam toda a largura da tela',
+      'No detalhe do chamado, o botão "← Chamados" ou a tecla Esc voltam para a lista'
+    ] },
     { versao: 'v10.5', data: '2026-12-14', destaques: [
       'Consultores da equipe Marsh podem atender pelo Conector SAP todos os chamados dos clientes que acompanham, não só os que abriram',
       'Na ficha do usuário da equipe aparece "Clientes que atende pelo Conector", para marcar de quais clientes ele cuida'

@@ -37,9 +37,12 @@ const ok = (c, msg) => { if (!c) falhas++; console.log(c ? 'OK  ' : 'FAIL', msg)
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   const novoChamado = async (origem = null) => (await pool.query(
-    `INSERT INTO chamados (empresa_id, cliente_id, aberto_por_usuario_id, titulo, descricao, status, prioridade, ativo, origem)
-     VALUES (1, $1, $2, 'TESTE atendimento unificado', 'x', 'aberto', 'media', TRUE, $3) RETURNING id`,
-    [cli, usuCli, origem])).rows[0].id;
+    // v10.6: no portal o técnico só mexe em chamado dele; aqui o chamado é atribuído a ele (no Conector o
+    // atribuído não conta: lá vale o vínculo "Clientes que atende", que este técnico não tem)
+    `INSERT INTO chamados (empresa_id, cliente_id, aberto_por_usuario_id, titulo, descricao, status, prioridade, ativo, origem,
+       atribuido_para_usuario_id)
+     VALUES (1, $1, $2, 'TESTE atendimento unificado', 'x', 'aberto', 'media', TRUE, $3, $4) RETURNING id`,
+    [cli, usuCli, origem, tecnico])).rows[0].id;
   const chamado = async id => (await pool.query('SELECT * FROM chamados WHERE id = $1', [id])).rows[0];
   const ultimoAt = async id => (await pool.query('SELECT * FROM atendimentos WHERE chamado_id = $1 ORDER BY id DESC LIMIT 1', [id])).rows[0];
   const qtd = async (tab, id) => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${tab} WHERE chamado_id = $1`, [id])).rows[0].n;

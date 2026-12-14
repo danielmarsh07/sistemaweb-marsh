@@ -4224,9 +4224,11 @@
   </div>
 
   <!-- MODAL: DETALHE DO CHAMADO (com atendimentos) -->
-  <div id="modal-detalhe-chamado" class="modal">
+  <!-- No desktop abre como página (modal-pagina: ocupa a área à direita do menu, estilos em styles.css) -->
+  <div id="modal-detalhe-chamado" class="modal modal-pagina">
     <div class="modal-content modal-lg">
       <div class="modal-header">
+        <button type="button" class="btn-voltar-pagina btn-cancel" title="Voltar aos chamados (Esc)">&larr; Chamados</button>
         <h3 id="detalhe-chamado-titulo">Chamado #0</h3>
         <button class="btn-close" id="btn-close-detalhe">&times;</button>
       </div>

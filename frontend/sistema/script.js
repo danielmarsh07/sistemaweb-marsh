@@ -92,8 +92,27 @@ let _transacoesCache = [];
 let _clientesChamadosCache = [];
 let _categoriasTransCache = [];
 
+// ===== PERFIL TÉCNICO =====
+// Técnico vê só os próprios dados e chamados: o menu fica com estas telas e qualquer outra (pelo endereço ou
+// atalho) volta para a Visão geral. O backend também barra (middleware escopo-tecnico).
+const PAGINAS_TECNICO = ['dashboard', 'chamados', 'configuracoes', 'roteiro', 'versoes'];
+const ehPerfilTecnico = () => !!usuario && usuario.tipo === 'tecnico';
+
+function aplicarPerfilTecnico() {
+  if (!ehPerfilTecnico()) return;
+  document.querySelectorAll('.sidebar .nav-link[data-page], .bottom-nav-item[data-page]').forEach(l => {
+    if (!PAGINAS_TECNICO.includes(l.dataset.page)) l.hidden = true;
+  });
+  document.querySelectorAll('.sidebar .nav-group').forEach(g => {
+    if (![...g.querySelectorAll('.nav-link[data-page]')].some(l => !l.hidden)) g.hidden = true;
+  });
+  const hr = document.getElementById('hero-resumo');
+  if (hr) hr.textContent = hr.textContent.replace('resumo do Sistema Marsh', 'resumo dos seus chamados');
+}
+
 // ===== INIT =====
 document.addEventListener('DOMContentLoaded', () => {
+  aplicarPerfilTecnico();
   setupEventListeners();
   iniciarMenuGrupos();
   loadDashboard();
@@ -227,6 +246,18 @@ function setupEventListeners() {
     btn.addEventListener('click', (e) => {
       closeModal(e.target.closest('.modal'));
     });
+  });
+
+  // Modal em modo página (detalhe do chamado): Esc volta para a lista, se nada estiver aberto por cima
+  // (outra janela, lightbox de anexo) e o foco não estiver num campo de texto.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const pagina = document.querySelector('.modal.modal-pagina.show');
+    if (!pagina) return;
+    if (document.querySelectorAll('.modal.show').length > 1) return;
+    if (document.querySelector('.lightbox-dash.show')) return;
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
+    closeModal(pagina);
   });
 
   // Fecha o modal só quando o usuário clicou no backdrop (mousedown E mouseup no backdrop).
@@ -448,6 +479,7 @@ function iniciarHistoricoNavegacao() {
 // ===== NAVIGATION =====
 function showPage(page, opcoes = {}) {
   if (!page) return;
+  if (ehPerfilTecnico() && !PAGINAS_TECNICO.includes(page)) page = 'dashboard';
   if (!opcoes.semHistorico && history.state && history.state.page !== page) {
     history.pushState({ page }, '', `#${page}`);
   }
