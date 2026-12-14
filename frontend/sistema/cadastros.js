@@ -381,6 +381,37 @@ function fecharFichaUsuario() { closeModal(document.getElementById('modal-ficha-
 function fichaUsuarioAbrirChamado(id) { fecharFichaUsuario(); abrirDetalheChamado(id); }
 function fichaUsuarioAbrirCliente(id) { fecharFichaUsuario(); abrirFichaCliente(id); }
 
+// v10.5: marca os clientes que o consultor atende (lista de todos os clientes ativos com caixas de seleção)
+async function editarClientesAtendidos(usuarioId) {
+  const alvo = document.getElementById('ficha-atendidos-lista');
+  if (!alvo) return;
+  const [rCli, rFicha] = await Promise.all([apiFetch(`${API_URL}/clientes`), apiFetch(`${API_URL}/usuarios/${usuarioId}/ficha`)]);
+  if (!rCli || !rFicha) return;
+  const clientes = (await rCli.json()).filter(c => c.ativo !== false);
+  const marcados = new Set(((await rFicha.json()).clientes_atendidos || []).map(c => c.id));
+  alvo.innerHTML = `
+    <div style="max-height:240px;overflow:auto;display:grid;gap:6px;margin:6px 0">
+      ${clientes.map(c => `<label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" class="ficha-atendido" value="${c.id}" ${marcados.has(c.id) ? 'checked' : ''}>
+        ${escapeHtml(c.nome_fantasia || c.razao_social || c.nome)}</label>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn btn-secondary" onclick="abrirFichaUsuario(${usuarioId})">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="salvarClientesAtendidos(${usuarioId})">Salvar</button>
+    </div>`;
+}
+
+async function salvarClientesAtendidos(usuarioId) {
+  const clientes = [...document.querySelectorAll('.ficha-atendido:checked')].map(i => Number(i.value));
+  const res = await apiFetch(`${API_URL}/usuarios/${usuarioId}/clientes-atendidos`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientes })
+  });
+  if (!res) return;
+  const r = await res.json();
+  alert(r.mensagem || r.erro);
+  if (res.ok) abrirFichaUsuario(usuarioId);
+}
+
 async function abrirFichaUsuario(id) {
   const corpo = document.getElementById('ficha-usuario-corpo');
   corpo.innerHTML = '<p class="fin-muted">Carregando...</p>';
@@ -445,6 +476,18 @@ async function abrirFichaUsuario(id) {
       return `<li><div><strong>${escapeHtml(c.titulo)}</strong><span>${escapeHtml(origens || 'liberado')}${c.ultima_conclusao ? ` · última aula em ${diaBr(c.ultima_conclusao)}` : ''}</span></div>
         <div class="ficha-dir">${pill(`${c.concluidas}/${c.total_aulas} aulas · ${pct}%`, pct >= 100 ? '#2e7d4f' : pct > 0 ? '#1d6fd8' : '#64748b')}</div></li>`;
     }).join('')}</ul>` : fichaVazio('Nenhum curso liberado para esta pessoa.'), { texto: 'Treinamentos', acao: "fecharFichaUsuario(); showPage('treinamentos')" }));
+  }
+
+  // v10.5: consultor da equipe Marsh — clientes cujos chamados ele lê e atende pelo Conector (modo interno)
+  if (!cliente) {
+    const atendidos = d.clientes_atendidos || [];
+    caixas.push(fichaCaixa('Clientes que atende pelo Conector', `
+      <p class="ficha-resumo">No Claude (Conector SAP, modo interno) ele lê e atende todos os chamados destes clientes:
+        registrar andamento, mudar status e encerrar, com o solicitante avisado por e-mail.${u.super_usuario ? ' O super usuário já atende todos.' : ''}</p>
+      <div id="ficha-atendidos-lista">${atendidos.length
+        ? `<ul class="ficha-lista">${atendidos.map(c => `<li><div><strong>${escapeHtml(c.nome)}</strong></div></li>`).join('')}</ul>`
+        : fichaVazio('Nenhum cliente: pelo Conector ele só atende os chamados internos que abrir.')}</div>`,
+      { texto: 'Alterar', acao: `editarClientesAtendidos(${u.id})` }, 'ficha-caixa-larga'));
   }
 
   // Chamados da pessoa (clique abre o chamado)

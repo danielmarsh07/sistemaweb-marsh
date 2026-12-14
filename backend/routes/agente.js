@@ -131,7 +131,7 @@ servico.get('/chamados/:id/anexos/:aid', async (req, res) => {
     if (!permitido && req.query.autor_email) {
       req.body = { autor_email: req.query.autor_email };
       const autor = await autorInterno(req);
-      permitido = !!autor && !!(await chamadoAlvo(req, adminTotal(req, autor)));
+      permitido = !!autor && !!(await chamadoAlvo(req, adminTotal(req, autor), autor));
     }
     if (!permitido) return res.status(404).json({ erro: 'Chamado não encontrado.' });
     const a = (await pool.query('SELECT storage_key, nome_original FROM chamados_anexos WHERE id = $1 AND chamado_id = $2',
@@ -298,9 +298,13 @@ const RE_SID = /^[A-Z0-9]{3}$/;
 async function autorInterno(req) {
   const emailAutor = String(req.body?.autor_email || '').trim().toLowerCase();
   if (!RE_EMAIL.test(emailAutor)) return null;
+  // v10.5: junto, os clientes que o consultor atende (usuarios_clientes_atendidos)
   return (await pool.query(
-    `SELECT id, nome, tipo, super_usuario FROM usuarios WHERE LOWER(email) = $1 AND empresa_id = $2 AND ativo = TRUE
-       AND COALESCE(tipo, '') <> 'cliente' AND cliente_id IS NULL`, [emailAutor, req.agente.empresa_id])).rows[0] || null;
+    `SELECT u.id, u.nome, u.tipo, u.super_usuario,
+            COALESCE((SELECT array_agg(a.cliente_id) FROM usuarios_clientes_atendidos a WHERE a.usuario_id = u.id), '{}')
+              AS clientes_atendidos
+       FROM usuarios u WHERE LOWER(u.email) = $1 AND u.empresa_id = $2 AND u.ativo = TRUE
+       AND COALESCE(u.tipo, '') <> 'cliente' AND u.cliente_id IS NULL`, [emailAutor, req.agente.empresa_id])).rows[0] || null;
 }
 
 // v10.2 — administrador total: o autor é o dono da chave (quem a criou no portal) E é super usuário. Só assim:
@@ -308,11 +312,21 @@ async function autorInterno(req) {
 const adminTotal = (req, autor) => !!autor && autor.super_usuario === true
   && Number(autor.id) === Number(req.agente.criado_por_usuario_id);
 
-// Chamado que o autor pode mexer: o administrador total, qualquer chamado ativo da empresa; os demais, só o interno.
-async function chamadoAlvo(req, admin) {
-  if (!admin) return chamadoInterno(req);
-  return (await pool.query(`SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE`,
+// v10.5 — consultor que atende o cliente do chamado (ficha do usuário > Clientes que atende): nesse chamado age
+// como o administrador total (qualquer origem e qualquer status, solicitante avisado por e-mail), só nos seus clientes.
+const atendeCliente = (autor, clienteId) => !!autor && clienteId != null
+  && (autor.clientes_atendidos || []).map(Number).includes(Number(clienteId));
+// Poder pleno no chamado: administrador total ou consultor que atende o cliente dele
+const plenoNoChamado = (admin, autor, ch) => !!ch && (admin || atendeCliente(autor, ch.cliente_id));
+
+// Chamado que o autor pode mexer: o administrador total, qualquer chamado ativo da empresa; os demais, o interno
+// e (v10.5) qualquer chamado dos clientes que atendem.
+async function chamadoAlvo(req, admin, autor) {
+  if (!admin && !(autor?.clientes_atendidos || []).length) return chamadoInterno(req);
+  const ch = (await pool.query(`SELECT * FROM chamados WHERE id = $1 AND empresa_id = $2 AND ativo = TRUE`,
     [req.params.id, req.agente.empresa_id])).rows[0] || null;
+  if (!ch || admin || ch.origem === 'interno' || atendeCliente(autor, ch.cliente_id)) return ch;
+  return null;
 }
 
 // Administrador total: grava pelo serviço único (services/atendimento.js). Chamado interno segue sem e-mail;
@@ -437,10 +451,11 @@ servico.post('/chamados/:id/andamento', async (req, res) => {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
     const admin = adminTotal(req, autor);
-    const ch = await chamadoAlvo(req, admin);
+    const ch = await chamadoAlvo(req, admin, autor);
     if (!ch) return res.status(404).json({ erro: admin ? 'Chamado não encontrado.' : 'Chamado interno não encontrado.' });
     const acao = String(req.body?.acao || 'comentario').trim().toLowerCase();
-    if (admin) return await atendimentoAdmin(res, ch, autor, { acao, texto, request, minutos });
+    // v10.5: o consultor que atende o cliente tem o mesmo poder do administrador total nesse chamado
+    if (plenoNoChamado(admin, autor, ch)) return await atendimentoAdmin(res, ch, autor, { acao, texto, request, minutos });
     if (acao !== 'comentario' && !STATUS_ABERTOS.includes(acao)) {
       return res.status(400).json({ erro: `acao deve ser comentario ou ${STATUS_ABERTOS.join(', ')} (para encerrar use encerrar-interno).` });
     }
@@ -472,7 +487,7 @@ servico.post('/chamados/:id/encerrar-interno', async (req, res) => {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
     const admin = adminTotal(req, autor);
-    const ch = await chamadoAlvo(req, admin);
+    const ch = await chamadoAlvo(req, admin, autor);
     if (!ch) return res.status(404).json({ erro: admin ? 'Chamado não encontrado.' : 'Chamado interno não encontrado.' });
     let atendimento, chamadoFechado;
     const client = await pool.connect();
@@ -523,13 +538,14 @@ servico.post('/chamados/:id/status-interno', async (req, res) => {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
     const admin = adminTotal(req, autor);
-    if (admin) {
+    // v10.5: o consultor que atende o cliente do chamado também muda para qualquer um dos 5 status
+    const chP = (admin || autor.clientes_atendidos.length) ? await chamadoAlvo(req, admin, autor) : null;
+    if (admin || plenoNoChamado(admin, autor, chP)) {
       if (!ACOES.includes(status) || status === 'comentario') {
         return res.status(400).json({ erro: 'status deve ser um de: aberto, em_andamento, aguardando_cliente, resolvido, fechado.' });
       }
-      const chA = await chamadoAlvo(req, true);
-      if (!chA) return res.status(404).json({ erro: 'Chamado não encontrado.' });
-      return await atendimentoAdmin(res, chA, autor, { acao: status, texto, request: '', minutos: 0 });
+      if (!chP) return res.status(404).json({ erro: 'Chamado não encontrado.' });
+      return await atendimentoAdmin(res, chP, autor, { acao: status, texto, request: '', minutos: 0 });
     }
     if (!STATUS_ABERTOS.includes(status)) {
       return res.status(400).json({ erro: `status deve ser um de: ${STATUS_ABERTOS.join(', ')} (para encerrar use encerrar-interno).` });
@@ -580,6 +596,7 @@ servico.get('/chamados/internos', async (req, res) => {
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
     const todos = req.query.todos === 'true';
     // v10.2: administrador total vê todos os chamados da empresa (internos, do Conector e do portal)
+    // v10.5: o consultor vê os seus internos e todos os chamados dos clientes que atende
     const admin = adminTotal(req, autor);
     const r = await pool.query(
       `SELECT ch.id, ch.titulo, ch.status, ch.prioridade, ch.modulo, ch.tipo_demanda, ch.sid, ch.request_sap,
@@ -588,7 +605,8 @@ servico.get('/chamados/internos', async (req, res) => {
               (SELECT COUNT(*)::int FROM atendimentos a WHERE a.chamado_id = ch.id) AS andamentos
        FROM chamados ch JOIN clientes cl ON cl.id = ch.cliente_id
        WHERE ch.empresa_id = $1 AND ch.ativo = TRUE
-         ${admin ? 'AND $2::int IS NOT NULL' : `AND ch.origem = 'interno' AND ch.aberto_por_usuario_id = $2`}
+         ${admin ? 'AND $2::int IS NOT NULL' : `AND ((ch.origem = 'interno' AND ch.aberto_por_usuario_id = $2)
+           OR ch.cliente_id IN (SELECT a.cliente_id FROM usuarios_clientes_atendidos a WHERE a.usuario_id = $2))`}
          ${todos ? '' : `AND ch.status NOT IN ('resolvido', 'fechado')`}
        ORDER BY ch.id DESC LIMIT 100`, [req.agente.empresa_id, autor.id]);
     res.json(r.rows);
@@ -606,7 +624,7 @@ servico.get('/chamados/:id/detalhe', async (req, res) => {
     const autor = await autorInterno(req);
     if (!autor) return res.status(400).json({ erro: 'autor_email não é um usuário ativo da equipe Marsh.' });
     const admin = adminTotal(req, autor);
-    const ch = await chamadoAlvo(req, admin);
+    const ch = await chamadoAlvo(req, admin, autor);
     if (!ch) return res.status(404).json({ erro: admin ? 'Chamado não encontrado.' : 'Chamado interno não encontrado.' });
     res.json(await detalheChamado(ch.id, { equipe: true }));
   } catch (err) {

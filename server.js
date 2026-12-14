@@ -1252,6 +1252,18 @@ async function iniciar() {
       );
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_clientes_admins_usuario ON clientes_admins(usuario_id);`);
+    //     v10.5 — clientes que cada consultor da equipe Marsh atende: pelo Conector (modo interno) ele lê e atende
+    //     QUALQUER chamado desses clientes (portal, Conector ou interno), como o administrador total, só que limitado
+    //     a eles. Editado na ficha do usuário (Cadastros → Usuários).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS usuarios_clientes_atendidos (
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+        criado_por_usuario_id INTEGER,
+        criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (usuario_id, cliente_id)
+      );
+    `);
     //     estado da vaga: livre → convidada (reservada até o convite ser aceito) → ativa; liberar volta a livre
     await pool.query(`ALTER TABLE contratos_conector_vagas ADD COLUMN IF NOT EXISTS estado VARCHAR(10) NOT NULL DEFAULT 'livre';`);
     await pool.query(`ALTER TABLE contratos_conector_vagas ADD COLUMN IF NOT EXISTS convidado_em TIMESTAMPTZ;`);

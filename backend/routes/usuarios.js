@@ -292,9 +292,64 @@ router.get('/:id/ficha', apenasAdmin, async (req, res) => {
       `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ch.status NOT IN ('resolvido', 'fechado'))::int AS abertos
        FROM chamados ch WHERE ch.empresa_id = $2 AND ch.ativo AND ${filtro}`, [u.id, empresa_id])).rows[0];
 
-    res.json({ usuario: u, vagas, vagas_cursos: vagasCursos, cursos, chamados: { ...totais, lista: chamados } });
+    // v10.5: clientes que o consultor da equipe atende pelo Conector (só equipe Marsh)
+    const clientesAtendidos = cliente ? [] : (await pool.query(
+      `SELECT c.id, COALESCE(c.razao_social, c.nome) AS nome FROM usuarios_clientes_atendidos a
+         JOIN clientes c ON c.id = a.cliente_id WHERE a.usuario_id = $1 ORDER BY 2`, [u.id])).rows;
+
+    res.json({ usuario: u, vagas, vagas_cursos: vagasCursos, cursos, chamados: { ...totais, lista: chamados },
+               clientes_atendidos: clientesAtendidos });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao montar a ficha do usuário', detalhe: err.message });
+  }
+});
+
+// PUT /:id/clientes-atendidos — v10.5 { clientes: [ids] } clientes que o consultor da equipe Marsh atende.
+// Pelo Conector (modo interno, MARSH_AUTOR_EMAIL = e-mail dele) ele lê e atende QUALQUER chamado desses clientes
+// (andamento, status, encerrar, anexos), com o solicitante avisado por e-mail, como o administrador total.
+// Substitui a lista inteira; lista vazia tira o acesso. Usuário de cliente não atende.
+router.put('/:id/clientes-atendidos', apenasAdmin, async (req, res) => {
+  const empresa_id = req.usuario.empresa_id || 1;
+  const lista = Array.isArray(req.body?.clientes) ? req.body.clientes : null;
+  if (!lista || lista.length > 200 || !lista.every(v => Number.isInteger(Number(v)) && Number(v) > 0)) {
+    return res.status(400).json({ erro: 'clientes: lista de ids de cliente.' });
+  }
+  const ids = [...new Set(lista.map(Number))];
+  try {
+    const u = (await pool.query('SELECT id, nome, tipo, cliente_id FROM usuarios WHERE id = $1 AND empresa_id = $2',
+      [req.params.id, empresa_id])).rows[0];
+    if (!u) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+    if (u.tipo === 'cliente' || u.cliente_id) {
+      return res.status(400).json({ erro: 'Só consultor da equipe Marsh atende clientes (usuário de cliente não).' });
+    }
+    const validos = ids.length ? (await pool.query('SELECT id FROM clientes WHERE id = ANY($1::int[]) AND empresa_id = $2',
+      [ids, empresa_id])).rows.map(r => r.id) : [];
+    if (validos.length !== ids.length) return res.status(400).json({ erro: 'Cliente não encontrado nesta empresa.' });
+    const antes = (await pool.query('SELECT cliente_id FROM usuarios_clientes_atendidos WHERE usuario_id = $1 ORDER BY 1',
+      [u.id])).rows.map(r => r.cliente_id);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM usuarios_clientes_atendidos WHERE usuario_id = $1 AND NOT (cliente_id = ANY($2::int[]))',
+        [u.id, ids]);
+      await client.query(
+        `INSERT INTO usuarios_clientes_atendidos (usuario_id, cliente_id, criado_por_usuario_id)
+         SELECT $1, x, $3 FROM unnest($2::int[]) AS x ON CONFLICT DO NOTHING`, [u.id, ids, req.usuario.id]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+    await auditoria.registrar({
+      empresa_id, usuario_id: req.usuario.id, acao: 'usuario.clientes_atendidos', entidade: 'usuario', entidade_id: u.id,
+      antes: { clientes: antes }, depois: { clientes: ids.sort((a, b) => a - b) }
+    });
+    res.json({ mensagem: ids.length ? `${u.nome} atende ${ids.length} cliente(s) pelo Conector.`
+      : `${u.nome} não atende mais nenhum cliente pelo Conector.`, clientes: ids });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao gravar os clientes atendidos', detalhe: err.message });
   }
 });
 

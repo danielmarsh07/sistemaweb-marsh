@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.5', data: '2026-12-14', destaques: [
+      'Consultores da equipe Marsh podem atender pelo Conector SAP todos os chamados dos clientes que acompanham, não só os que abriram',
+      'Na ficha do usuário da equipe aparece "Clientes que atende pelo Conector", para marcar de quais clientes ele cuida'
+    ] },
     { versao: 'v10.4', data: '2026-12-09', destaques: [
       'O Conector SAP passa a ler o chamado inteiro: descrição, comentários da Marsh e do cliente, status e anexos',
       'Quem usa licença do Conector lê só os chamados da própria empresa e não vê o histórico interno da equipe',
