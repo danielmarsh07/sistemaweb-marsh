@@ -2740,15 +2740,18 @@ async function carregarResponsavel(ch) {
   const { responsaveis, padrao_usuario_id } = await res.json();
   const atual = ch.atribuido_para_usuario_id || padrao_usuario_id;
   const padrao = responsaveis.find(u => u.id === padrao_usuario_id);
+  // Campo no padrão dos botões do Conector (cc-btn): select e Salvar na mesma linha, opção de padrão abaixo
   el.innerHTML = `<strong>ABAP responsável:</strong>
-    <select id="detalhe-responsavel-sel" style="padding:2px 4px">
-      ${atual ? '' : '<option value="">(escolha)</option>'}
-      ${responsaveis.map(u => `<option value="${u.id}"${u.id === atual ? ' selected' : ''}>${escapeHtml(u.nome)}</option>`).join('')}
-    </select>
-    <button type="button" class="cc-btn" style="padding:2px 10px" onclick="salvarResponsavel(${ch.id})">Salvar</button>
-    ${usuarioEhAdmin() ? `<label style="display:block;font-size:12px;margin-top:4px;font-weight:normal">
-      <input type="checkbox" id="detalhe-responsavel-padrao"> também padrão dos chamados novos
-      (hoje: ${escapeHtml(padrao ? padrao.nome : 'nenhum')})</label>` : ''}`;
+    <div class="resp-linha">
+      <select id="detalhe-responsavel-sel" class="resp-select" aria-label="ABAP responsável">
+        ${atual ? '' : '<option value="">(escolha)</option>'}
+        ${responsaveis.map(u => `<option value="${u.id}"${u.id === atual ? ' selected' : ''}>${escapeHtml(u.nome)}</option>`).join('')}
+      </select>
+      <button type="button" class="cc-btn" onclick="salvarResponsavel(${ch.id})">Salvar</button>
+    </div>
+    ${usuarioEhAdmin() ? `<label class="resp-padrao">
+      <input type="checkbox" id="detalhe-responsavel-padrao">
+      <span>Também padrão dos chamados novos <em>(hoje: ${escapeHtml(padrao ? padrao.nome : 'nenhum')})</em></span></label>` : ''}`;
 }
 
 async function salvarResponsavel(id) {

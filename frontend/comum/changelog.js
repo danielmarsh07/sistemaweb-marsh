@@ -22,6 +22,11 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.7', data: '2026-12-14', destaques: [
+      'Detalhe do chamado no painel com o fundo do tema em vez do branco liso, e cada parte (resumo, Conector, histórico) num cartão',
+      'Resumo do chamado no tema Sereno em tom claro, no lugar do cinza escuro',
+      'Campo "ABAP responsável" mais caprichado: lista e botão Salvar no padrão dos botões do Conector e opção de padrão mais visível'
+    ] },
     { versao: 'v10.6', data: '2026-12-14', destaques: [
       'Perfil Técnico só vê os seus dados e os seus chamados: os atribuídos a ele, os que ele abriu e os dos clientes que atende (ficha do usuário > Clientes que atende)',
       'Para o Técnico, o menu fica com Visão geral, Chamados, Configurações, Roteiro de uso e Versões; cadastros, comercial, financeiro, marketing, alertas e usuários ficam fechados',

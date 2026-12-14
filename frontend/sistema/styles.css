@@ -1898,7 +1898,9 @@ tbody tr:last-child td {
     left: 220px;
     align-items: stretch;
     justify-content: stretch;
-    background: var(--bg-main);
+    /* Mesmo fundo do tema que o corpo da página (no Sereno, a "fita" de linhas), não um branco liso */
+    background: inherit;
+    background-color: var(--bg-main);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     animation: none;
@@ -1911,6 +1913,20 @@ tbody tr:last-child td {
     border-radius: 0;
     border: 0;
     box-shadow: none;
+    background: transparent;
+  }
+  /* Sem a caixa branca da janela, cada parte vira um cartão sobre o fundo do tema */
+  :root .modal-pagina .detalhe-chamado-info,
+  :root .modal-pagina .detalhe-chamado-corpo {
+    box-shadow: var(--shadow, 0 1px 3px rgba(15, 23, 42, 0.08));
+  }
+  :root .modal-pagina .detalhe-chamado-corpo:not(:empty) {
+    background: var(--bg-card-solid, #fff);
+    border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+    border-radius: 10px;
+    padding: 14px 20px !important;
+    margin-bottom: 1.5rem;
+    width: calc(100% - 2.5rem);
   }
   :root .modal-pagina .modal-content.modal-lg > :not(.modal-header) {
     max-width: 1400px;
@@ -2978,6 +2994,41 @@ tbody td strong {
 :root[data-theme="enterprise"] .detalhe-chamado-info {
   background: var(--bg-card);
 }
+/* Sereno (claro): o cinza escuro padrão pesava; cartão claro com leve tom azul da marca */
+:root[data-theme="sereno"] .detalhe-chamado-info {
+  background: linear-gradient(180deg, var(--bg-card) 0%, var(--primary-soft, #e3effc) 260%);
+  border-color: var(--border);
+}
+/* ABAP responsável: ocupa duas colunas do quadro, select e Salvar no padrão dos botões do Conector (cc-btn) */
+@media (min-width: 769px) { #detalhe-responsavel { grid-column: span 2; } }
+.resp-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.resp-select {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  min-width: 190px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong, rgba(127, 127, 127, 0.35));
+  background: var(--bg-card-solid, #fff);
+  color: var(--text-main, inherit);
+  cursor: pointer;
+}
+.resp-select:hover { border-color: var(--primary, #2563eb); }
+.resp-select:focus { outline: none; border-color: var(--primary, #2563eb); box-shadow: 0 0 0 3px var(--primary-ring, rgba(37, 99, 235, 0.2)); }
+.resp-padrao {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary, inherit);
+  cursor: pointer;
+  user-select: none;
+}
+.resp-padrao input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary, #2563eb); cursor: pointer; }
+.resp-padrao em { font-style: normal; color: var(--text-muted, inherit); }
 .detalhe-chamado-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
