@@ -10,6 +10,7 @@
  * POST /chamados          { chave, sid, usuario_hash, maquina_hash, titulo, tipo, modulo, pedido, especificacao, ... }
  *                                                        -> abre chamado (ferramenta abrir_chamado do conector)
  * POST /chamados/listar   { chave, usuario_hash, maquina_hash, todos? } -> chamados do conector desta licença
+ *                          (todos + licença do gestor do contrato ou admin da empresa: todas as licenças do contrato)
  * POST /chamados/:id/anexos  multipart: arquivo + chave, usuario_hash, maquina_hash -> anexo no chamado do consultor
  * POST /chamados/:id/ver   { chave, usuario_hash, maquina_hash } -> (v10.4) chamado do cliente da licença inteiro:
  *                                                        status, timeline e lista de anexos (o que o portal mostra)
@@ -691,19 +692,37 @@ router.post('/chamados/listar', async (req, res) => {
     const params = [auth.l.id];
     let filtroUsuario = '';
     if (!todos) { filtroUsuario = 'AND ch.usuario_hash = $2'; params.push(auth.usuario_hash); }
+    // Gerente da equipe: licença de quem é gestor do contrato ou administrador da empresa (clientes_admins).
+    // Com todos: true ele acompanha os chamados de TODAS as licenças do mesmo contrato, não só os da própria.
+    let filtroLicenca = 'ch.licenca_id = $1';
+    let limite = 30;
+    if (todos && auth.l.vaga_id && auth.l.usuario_id) {
+      const g = (await pool.query(
+        `SELECT v.contrato_id FROM contratos_conector_vagas v JOIN contratos_conector k ON k.id = v.contrato_id
+         WHERE v.id = $1 AND (k.gestor_usuario_id = $2
+           OR EXISTS (SELECT 1 FROM clientes_admins a WHERE a.usuario_id = $2 AND a.cliente_id = k.cliente_id))`,
+        [auth.l.vaga_id, auth.l.usuario_id])).rows[0];
+      if (g) {
+        // $1 passa a ser o contrato (com todos: true não há $2 do usuário)
+        filtroLicenca = `ch.licenca_id IN (SELECT l2.id FROM licencas l2 JOIN contratos_conector_vagas v2 ON v2.id = l2.vaga_id
+                                           WHERE v2.contrato_id = $1)`;
+        params[0] = g.contrato_id;
+        limite = 100;
+      }
+    }
     // A timeline (atendimentos) é toda visível ao cliente no portal: não há comentário interno.
     // O histórico de status (chamados_status_log) é interno e não sai daqui.
     const r = await pool.query(
       `SELECT ch.id, ch.titulo, ch.status, ch.aprovacao_cliente, ch.prioridade, ch.modulo, ch.sid,
-              ch.data_abertura,
+              ch.data_abertura, ch.solicitante_nome,
               GREATEST(ch.data_abertura, ch.data_atualizacao, ch.data_aprovacao, ch.data_fechamento,
                        (SELECT MAX(a.data_atendimento) FROM atendimentos a WHERE a.chamado_id = ch.id)) AS ultima_atualizacao,
               (SELECT a.descricao FROM atendimentos a WHERE a.chamado_id = ch.id
                 ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 1) AS ultimo_comentario
        FROM chamados ch
-       WHERE ch.licenca_id = $1 AND ch.origem = 'conector' AND ch.ativo = TRUE ${filtroUsuario}
+       WHERE ${filtroLicenca} AND ch.origem = 'conector' AND ch.ativo = TRUE ${filtroUsuario}
        ORDER BY ch.data_abertura DESC, ch.id DESC
-       LIMIT 30`, params);
+       LIMIT ${limite}`, params);
     res.json(r.rows.map(c => ({
       id: c.id,
       numero: `#${c.id}`,
@@ -713,6 +732,7 @@ router.post('/chamados/listar', async (req, res) => {
       prioridade: c.prioridade,
       modulo: c.modulo,
       sid: c.sid,
+      solicitante: c.solicitante_nome || null,
       data_abertura: c.data_abertura,
       ultima_atualizacao: c.ultima_atualizacao,
       ultimo_comentario: c.ultimo_comentario && c.ultimo_comentario.length > 2000

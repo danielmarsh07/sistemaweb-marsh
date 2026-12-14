@@ -189,7 +189,7 @@ const hash = s => crypto.createHash('sha256').update(s).digest('hex');
     ok(meus.status === 200 && Array.isArray(meus.body) && idsMeus.includes(id1) && idsMeus.includes(id3) && !idsMeus.includes(id2),
       `listar: só os do usuário (${idsMeus.join(',')})`);
     const item = (meus.body || []).find(c => c.id === id1) || {};
-    const campos = ['id', 'numero', 'titulo', 'status', 'aprovacao_cliente', 'prioridade', 'modulo', 'sid', 'data_abertura', 'ultima_atualizacao', 'ultimo_comentario'];
+    const campos = ['id', 'numero', 'titulo', 'status', 'aprovacao_cliente', 'prioridade', 'modulo', 'sid', 'solicitante', 'data_abertura', 'ultima_atualizacao', 'ultimo_comentario'];
     ok(campos.every(k => k in item) && Object.keys(item).length === campos.length && item.numero === `#${id1}` &&
        item.aprovacao_cliente === 'pendente' && item.ultimo_comentario === null,
       `listar: campos do contrato, sem hash nem especificação (${Object.keys(item).join(',')})`);

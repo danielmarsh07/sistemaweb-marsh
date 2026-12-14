@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.0', data: '2026-12-14', destaques: [
+      'Gerente da equipe pelo Conector SAP: o gestor do contrato ou administrador da empresa, pedindo "meus chamados, todos" ao Claude, acompanha os chamados de todas as licenças do contrato',
+      'A lista de chamados do Conector passa a trazer quem abriu cada chamado'
+    ] },
     { versao: 'v10.9', data: '2026-12-14', destaques: [
       'Portal do cliente: o detalhe do chamado ganha o fundo do tema e cada parte (resumo, Conector, anexos, histórico e comentário) num cartão, como no painel'
     ] },
