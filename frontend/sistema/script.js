@@ -535,7 +535,7 @@ function showPage(page, opcoes = {}) {
   if (page === 'clientes') loadClientes();
   if (page === 'fornecedores') loadFornecedores();
   if (page === 'tecnologias') loadTecnologias();
-  if (page === 'chamados') loadChamados();
+  if (page === 'chamados') { aplicarFiltroPadraoChamados(); loadChamados(); }
   if (page === 'transacoes') loadTransacoes();
   if (page === 'categorias-transacao') loadCategoriasTransacao();
   if (page === 'usuarios') loadUsuarios();
@@ -2427,6 +2427,22 @@ function renderPaginacaoChamados(p) {
 function mudarPaginaChamados(p) {
   chamadosPaginacao.page = p;
   loadChamados();
+}
+
+// Toda vez que a lista de chamados é exibida: já vem em "Em aberto" (não concluídos) e nos últimos 40 dias
+// (data de criação, dia de Brasília). Os demais filtros (cliente, pessoa, origem...) ficam como estavam.
+const DIAS_PADRAO_CHAMADOS = 40;
+function aplicarFiltroPadraoChamados() {
+  const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const de = new Date(`${hoje}T12:00:00Z`);
+  de.setUTCDate(de.getUTCDate() - DIAS_PADRAO_CHAMADOS);
+  const st = document.getElementById('filtro-status');
+  const dDe = document.getElementById('filtro-chamados-data-de');
+  const dAte = document.getElementById('filtro-chamados-data-ate');
+  if (st) st.value = 'em_aberto';
+  if (dDe) dDe.value = de.toISOString().slice(0, 10);
+  if (dAte) dAte.value = '';
+  chamadosPaginacao.page = 1;
 }
 
 function onFiltroChamadosChange() {

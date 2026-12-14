@@ -119,7 +119,7 @@ const SQL_NOME_PESSOA = `COALESCE(
   NULLIF(TRIM(ch.solicitante_nome), ''))`;
 
 // GET - Listar chamados (cliente vê só os seus; admin vê todos)
-// Suporta: status, prioridade, cliente_id, busca (texto), data_de, data_ate, page, limit, ordem, direcao,
+// Suporta: status (ou em_aberto = não concluídos), prioridade, cliente_id, busca (texto), data_de, data_ate, page, limit, ordem, direcao,
 //          origem (conector | manual), aprovacao (pendente | aprovado | recusado),
 //          solicitante (e-mail de quem abriu; só equipe Marsh - lista em GET /chamados/solicitantes)
 router.get('/', async (req, res) => {
@@ -149,7 +149,9 @@ router.get('/', async (req, res) => {
     if (req.soProprios) { where += ` AND ${condicaoProprios(idx++)}`; whereParams.push(req.usuario.id); }
     // Perfil Técnico: só os chamados dele (middleware escopo-tecnico)
     if (req.soDoTecnico) { where += ` AND ${condicaoTecnico(idx++)}`; whereParams.push(req.usuario.id); }
-    if (status) { where += ` AND ch.status = $${idx++}`; whereParams.push(status); }
+    // em_aberto = não concluídos (aberto, em andamento, aguardando cliente): filtro padrão da lista no painel
+    if (status === 'em_aberto') where += ` AND ch.status NOT IN ('resolvido', 'fechado')`;
+    else if (status) { where += ` AND ch.status = $${idx++}`; whereParams.push(status); }
     if (prioridade) { where += ` AND ch.prioridade = $${idx++}`; whereParams.push(prioridade); }
     if (!isCliente && cliente_id) { where += ` AND ch.cliente_id = $${idx++}`; whereParams.push(cliente_id); }
     if (!isCliente && !req.soProprios && solicitante) {

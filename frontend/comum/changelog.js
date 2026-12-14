@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v10.8', data: '2026-12-14', destaques: [
+      'A lista de Chamados do painel abre sempre filtrada em "Em aberto" (aberto, em andamento e aguardando cliente) e nos últimos 40 dias',
+      'Novo status no filtro: "Em aberto (não concluídos)"'
+    ] },
     { versao: 'v10.7', data: '2026-12-14', destaques: [
       'Detalhe do chamado no painel com o fundo do tema em vez do branco liso, e cada parte (resumo, Conector, histórico) num cartão',
       'Resumo do chamado no tema Sereno em tom claro, no lugar do cinza escuro',
