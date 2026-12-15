@@ -212,6 +212,28 @@
 
     .chamado-body { flex: 1; }
 
+    /* Fila de prioridade da empresa (ordenação "fila"): posição, setas e arrastar */
+    .fila-dica {
+      font-size: 0.85rem; padding: 0.6rem 0.9rem; margin-bottom: 0.75rem; border-radius: var(--radius);
+      background: rgba(13,110,253,0.08); border: 1px solid rgba(13,110,253,0.25); color: inherit;
+    }
+    .fila-controle { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 34px; cursor: default; }
+    .fila-pos {
+      font-size: 0.8rem; font-weight: 700; color: var(--blue, #0d6efd); background: rgba(13,110,253,0.1);
+      border-radius: 999px; padding: 1px 8px; white-space: nowrap;
+    }
+    .fila-pos-vazia { color: var(--grey-400, #94a3b8); background: transparent; }
+    .fila-seta {
+      border: 1px solid var(--grey-200, #e2e8f0); background: transparent; color: inherit; border-radius: 6px;
+      width: 28px; height: 22px; font-size: 0.65rem; line-height: 1; cursor: pointer; padding: 0;
+    }
+    .fila-seta:hover:not(:disabled) { border-color: var(--blue, #0d6efd); color: var(--blue, #0d6efd); }
+    .fila-seta:disabled { opacity: 0.3; cursor: default; }
+    .chamado-card.fila-movel { cursor: grab; }
+    .chamado-card.fila-arrastando { opacity: 0.45; }
+    .chamado-card.fila-alvo-antes { box-shadow: 0 -3px 0 0 var(--blue, #0d6efd) !important; }
+    .chamado-card.fila-alvo-depois { box-shadow: 0 3px 0 0 var(--blue, #0d6efd) !important; }
+
     .chamado-titulo {
       font-weight: 600;
       font-size: 0.95rem;
@@ -2081,6 +2103,7 @@
             </select>
             <select id="pf-ordem" class="filtro-select" onchange="aoMudarFiltroPortal()" aria-label="Ordenar">
               <option value="recentes">Mais recentes primeiro</option>
+              <option value="fila">Fila de prioridade da empresa</option>
               <option value="antigos">Mais antigos primeiro</option>
               <option value="prioridade">Prioridade</option>
               <option value="status">Status</option>

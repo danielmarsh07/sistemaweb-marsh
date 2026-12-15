@@ -902,12 +902,112 @@ function filtrarLista() {
     antigos: (a, b) => -porData(a, b),
     prioridade: (a, b) => (ORDEM_PRIORIDADE[a.prioridade] || 9) - (ORDEM_PRIORIDADE[b.prioridade] || 9) || porData(a, b),
     status: (a, b) => (ORDEM_STATUS[a.status] || 9) - (ORDEM_STATUS[b.status] || 9) || porData(a, b),
-    atualizados: (a, b) => t(b.data_atualizacao || b.data_criacao) - t(a.data_atualizacao || a.data_criacao)
+    atualizados: (a, b) => t(b.data_atualizacao || b.data_criacao) - t(a.data_atualizacao || a.data_criacao),
+    fila: (a, b) => compararFila(a, b) || porData(a, b)
   };
   lista.sort(ordens[f.ordem] || porData);
   const cont = document.getElementById('pf-contador');
   if (cont) cont.textContent = `${lista.length} de ${todosOsChamados.length} chamado${todosOsChamados.length === 1 ? '' : 's'}`;
   return lista;
+}
+
+// ===== FILA DE PRIORIDADE DA EMPRESA =====
+// O administrador da empresa (gestor) define a ordem em que quer que a Marsh atenda os chamados em aberto:
+// ordenação "Fila de prioridade", arrastando os cartões ou pelas setas. Fica gravado no servidor (ordem_cliente)
+// e vale para todos da empresa e para a equipe Marsh. Sem posição = fim da fila, mais antigos primeiro.
+// Concluídos não entram na fila: vão para o fim da lista, mais recentes primeiro.
+const naFila = c => STATUS_ATIVOS.includes(c.status);
+function compararFila(a, b) {
+  const fa = naFila(a), fb = naFila(b);
+  if (fa !== fb) return fa ? -1 : 1;
+  if (!fa) return 0; // concluídos: desempata pela data (porData)
+  const oa = a.ordem_cliente || Infinity, ob = b.ordem_cliente || Infinity;
+  if (oa !== ob) return oa - ob;
+  return (new Date(a.data_criacao) - new Date(b.data_criacao)) || (a.id - b.id);
+}
+const podeOrdenarFila = () => !!acessoPortal.gestor && filtrosPortal.ordem === 'fila';
+
+// Mesma regra do servidor: os chamados movidos trocam de lugar entre si, nas posições que já ocupavam na fila
+// da empresa (a lista da tela pode estar filtrada); o resto da fila não se mexe. Devolve a fila nova (ids).
+function filaComMovidos(idsNovaOrdem) {
+  const fila = todosOsChamados.filter(naFila).sort(compararFila).map(c => c.id);
+  const mover = new Set(idsNovaOrdem);
+  let k = 0;
+  return fila.map(id => (mover.has(id) ? idsNovaOrdem[k++] : id));
+}
+
+function aplicarFilaLocal(fila) {
+  const pos = new Map(fila.map((id, i) => [id, i + 1]));
+  todosOsChamados.forEach(c => { c.ordem_cliente = pos.get(c.id) || null; });
+}
+
+let salvandoFila = false;
+async function salvarFila(idsNovaOrdem) {
+  if (salvandoFila) return;
+  const antes = new Map(todosOsChamados.map(c => [c.id, c.ordem_cliente]));
+  aplicarFilaLocal(filaComMovidos(idsNovaOrdem)); // na tela na hora; o servidor confirma em seguida
+  renderChamados(filtrarLista());
+  salvandoFila = true;
+  try {
+    const res = await apiFetch(`${API}/chamados/ordem-cliente`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: idsNovaOrdem }) });
+    const r = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) throw new Error(r.erro || 'Não foi possível salvar a fila de prioridade.');
+    aplicarFilaLocal(r.fila.map(f => f.id));
+  } catch (err) {
+    todosOsChamados.forEach(c => { c.ordem_cliente = antes.get(c.id) ?? null; });
+    alert(err.message);
+  } finally {
+    salvandoFila = false;
+    renderChamados(filtrarLista());
+  }
+}
+
+// Ids dos chamados em aberto, na ordem em que estão na tela
+const idsFilaNaTela = () => [...document.querySelectorAll('#lista-chamados .chamado-card[data-fila-id]')]
+  .map(el => parseInt(el.dataset.filaId, 10));
+
+function moverNaFila(id, passo) {
+  const ids = idsFilaNaTela();
+  const i = ids.indexOf(id), j = i + passo;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  salvarFila(ids);
+}
+
+// Arrastar e soltar: solta antes ou depois do cartão de destino, conforme a metade em que o mouse está
+let filaArrastando = null;
+function filaDragStart(ev, id) {
+  filaArrastando = id;
+  ev.dataTransfer.effectAllowed = 'move';
+  try { ev.dataTransfer.setData('text/plain', String(id)); } catch { /* IE */ }
+  ev.currentTarget.classList.add('fila-arrastando');
+}
+function filaDragEnd(ev) {
+  filaArrastando = null;
+  ev.currentTarget.classList.remove('fila-arrastando');
+  document.querySelectorAll('.fila-alvo-antes, .fila-alvo-depois').forEach(el => el.classList.remove('fila-alvo-antes', 'fila-alvo-depois'));
+}
+function filaDragOver(ev) {
+  if (filaArrastando == null) return;
+  ev.preventDefault();
+  const el = ev.currentTarget, r = el.getBoundingClientRect();
+  const antes = ev.clientY < r.top + r.height / 2;
+  el.classList.toggle('fila-alvo-antes', antes);
+  el.classList.toggle('fila-alvo-depois', !antes);
+}
+function filaDragLeave(ev) { ev.currentTarget.classList.remove('fila-alvo-antes', 'fila-alvo-depois'); }
+function filaDrop(ev, alvoId) {
+  ev.preventDefault();
+  const origem = filaArrastando;
+  const antes = ev.currentTarget.classList.contains('fila-alvo-antes');
+  filaDragEnd({ currentTarget: ev.currentTarget });
+  if (origem == null || origem === alvoId) return;
+  const ids = idsFilaNaTela().filter(id => id !== origem);
+  const k = ids.indexOf(alvoId);
+  if (k < 0) return;
+  ids.splice(antes ? k : k + 1, 0, origem);
+  salvarFila(ids);
 }
 
 // Servidores SAP do chamado: os sistemas das licenças ativas do Conector da empresa (e do contrato vigente).
@@ -973,11 +1073,32 @@ function renderChamados(lista) {
   }
 
   const verQuemAbriu = escolhePessoa();
-  container.innerHTML = lista.map(ch => {
+  // Fila de prioridade: posição em cada chamado em aberto; o gestor arrasta ou usa as setas
+  const modoFila = filtrosPortal.ordem === 'fila';
+  const ordenar = podeOrdenarFila();
+  const ativosNaTela = lista.filter(naFila);
+  const dica = !modoFila ? '' : `<div class="fila-dica">${ordenar
+    ? '<strong>Fila de prioridade da empresa.</strong> Arraste os cartões ou use as setas para definir a ordem em que a Marsh deve atender. A ordem é salva na hora e vale para todos.'
+    : '<strong>Fila de prioridade da empresa</strong>, definida pelo administrador da empresa: a Marsh atende nesta ordem.'}</div>`;
+  container.innerHTML = dica + lista.map(ch => {
     const naoLidos = parseInt(ch.atendimentos_nao_lidos) || 0;
     const quem = ch.quem_abriu_nome || ch.aberto_por_nome || ch.solicitante_nome;
+    const ativo = modoFila && naFila(ch);
+    const iTela = ativo ? ativosNaTela.indexOf(ch) : -1;
+    const posicao = ativo && ch.ordem_cliente ? `<span class="fila-pos" title="Posição na fila de prioridade da empresa">${ch.ordem_cliente}º</span>` : '';
+    const controle = !ativo ? '' : ordenar ? `
+      <div class="fila-controle" onclick="event.stopPropagation()">
+        <button type="button" class="fila-seta" title="Subir na fila" aria-label="Subir o chamado #${ch.id} na fila"
+          onclick="moverNaFila(${ch.id}, -1)"${iTela === 0 ? ' disabled' : ''}>▲</button>
+        ${posicao || '<span class="fila-pos fila-pos-vazia" title="Ainda sem posição: está no fim da fila">–</span>'}
+        <button type="button" class="fila-seta" title="Descer na fila" aria-label="Descer o chamado #${ch.id} na fila"
+          onclick="moverNaFila(${ch.id}, 1)"${iTela === ativosNaTela.length - 1 ? ' disabled' : ''}>▼</button>
+      </div>` : (posicao ? `<div class="fila-controle">${posicao}</div>` : '');
+    const arrastar = ativo && ordenar ? ` draggable="true" data-fila-id="${ch.id}" ondragstart="filaDragStart(event, ${ch.id})"
+      ondragend="filaDragEnd(event)" ondragover="filaDragOver(event)" ondragleave="filaDragLeave(event)" ondrop="filaDrop(event, ${ch.id})"` : '';
     return `
-    <div class="chamado-card${naoLidos > 0 ? ' has-novidade' : ''}" onclick="abrirDetalhe(${ch.id})">
+    <div class="chamado-card${naoLidos > 0 ? ' has-novidade' : ''}${ativo && ordenar ? ' fila-movel' : ''}" onclick="abrirDetalhe(${ch.id})"${arrastar}>
+      ${controle}
       <div class="chamado-id">#${ch.id}</div>
       <div class="chamado-body">
         <div class="chamado-titulo">

@@ -18,7 +18,9 @@ const ORDENS_CHAMADOS = {
   status: `CASE ch.status WHEN 'aberto' THEN 1 WHEN 'em_andamento' THEN 2 WHEN 'aguardando_cliente' THEN 3
            WHEN 'resolvido' THEN 4 WHEN 'fechado' THEN 5 ELSE 6 END`,
   prioridade: `CASE ch.prioridade WHEN 'critica' THEN 1 WHEN 'alta' THEN 2 WHEN 'media' THEN 3 WHEN 'baixa' THEN 4 ELSE 5 END`,
-  abertura: 'ch.data_criacao'
+  abertura: 'ch.data_criacao',
+  // Fila de prioridade definida pelo administrador da empresa no portal (sem posição = fim da fila)
+  fila_cliente: 'ch.ordem_cliente'
 };
 function ordemChamados(ordem, direcao) {
   const col = ORDENS_CHAMADOS[ordem];
@@ -34,7 +36,7 @@ const COLUNAS_LISTA = `ch.id, ch.empresa_id, ch.cliente_id, ch.tecnologia_id, ch
   ch.atribuido_para_usuario_id, ch.titulo, ch.descricao, ch.status, ch.prioridade, ch.categoria,
   ch.data_abertura, ch.data_fechamento, ch.ativo, ch.data_criacao, ch.atualizado_por_usuario_id, ch.data_atualizacao,
   ch.origem, ch.licenca_id, ch.sid, ch.modulo, ch.tipo_demanda, ch.objetos_sap, ch.solicitante_nome,
-  ch.solicitante_email, ch.aprovacao_cliente, ch.aprovado_por_usuario_id, ch.data_aprovacao`;
+  ch.solicitante_email, ch.aprovacao_cliente, ch.aprovado_por_usuario_id, ch.data_aprovacao, ch.ordem_cliente`;
 
 const ROTULO_TIPO_DEMANDA = { melhoria: 'Melhoria', erro: 'Erro (correção)', nova_funcionalidade: 'Nova funcionalidade', duvida: 'Dúvida' };
 const ROTULO_PRIORIDADE = { baixa: 'Baixa', media: 'Média', alta: 'Alta', critica: 'Crítica' };
@@ -259,6 +261,63 @@ router.get('/fila-conector', async (req, res) => {
     res.json(r.rows.map(ch => ({ ...ch, numero: `#${ch.id}`, sla: calcularSla(ch) })));
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao buscar a fila do conector', detalhe: err.message });
+  }
+});
+
+// PUT - Fila de prioridade da empresa: o administrador da empresa (gestor, clientes_admins) define a ordem em que
+// quer que a Marsh atenda os chamados em aberto. Corpo { ids: [...] } = os chamados na nova ordem; pode ser só
+// uma parte da fila (a lista filtrada na tela): eles trocam de lugar entre si, nas posições que já ocupavam, e o
+// resto da fila não se mexe. Grava ordem_cliente 1..n em todos os chamados em aberto da empresa; concluídos saem
+// da fila (NULL). Chamado novo entra sem posição: fim da fila, mais antigos primeiro. (Antes de /:id.)
+router.put('/ordem-cliente', async (req, res) => {
+  const { ehAdminCorporativo } = require('../services/contratos-conector');
+  const clienteId = req.usuario.cliente_id;
+  if (req.usuario.tipo !== 'cliente' || !clienteId || !(await ehAdminCorporativo(req.usuario.id, clienteId))) {
+    return res.status(403).json({ erro: 'Só o administrador da empresa define a fila de prioridade dos chamados.' });
+  }
+  const bruto = Array.isArray(req.body && req.body.ids) ? req.body.ids : null;
+  const ids = bruto ? bruto.map(n => parseInt(n, 10)) : [];
+  if (!bruto || !ids.length || ids.length > 1000 || ids.some(n => !Number.isInteger(n) || n <= 0) || new Set(ids).size !== ids.length) {
+    return res.status(400).json({ erro: 'Informe os chamados na nova ordem (ids sem repetição).' });
+  }
+  const empresa_id = req.usuario.empresa_id || 1;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const fila = (await client.query(
+      `SELECT id FROM chamados
+        WHERE empresa_id = $1 AND cliente_id = $2 AND ativo = TRUE AND status NOT IN ('resolvido', 'fechado')
+        ORDER BY ordem_cliente ASC NULLS LAST, data_criacao ASC, id ASC
+        FOR UPDATE`, [empresa_id, clienteId])).rows.map(r => r.id);
+    const naFila = new Set(fila);
+    const fora = ids.filter(id => !naFila.has(id));
+    if (fora.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ erro: `Chamado fora da fila em aberto da empresa: #${fora.join(', #')}. Atualize a tela.` });
+    }
+    // Os chamados enviados ocupam, na nova ordem, as mesmas posições que já tinham na fila
+    const mover = new Set(ids);
+    let k = 0;
+    const nova = fila.map(id => (mover.has(id) ? ids[k++] : id));
+    await client.query(
+      `UPDATE chamados ch SET ordem_cliente = n.pos
+         FROM UNNEST($1::int[]) WITH ORDINALITY AS n(id, pos)
+        WHERE ch.id = n.id AND ch.ordem_cliente IS DISTINCT FROM n.pos`, [nova]);
+    await client.query(
+      `UPDATE chamados SET ordem_cliente = NULL
+        WHERE empresa_id = $1 AND cliente_id = $2 AND ordem_cliente IS NOT NULL
+          AND (ativo = FALSE OR status IN ('resolvido', 'fechado'))`, [empresa_id, clienteId]);
+    await require('../services/auditoria').registrar({
+      empresa_id, usuario_id: req.usuario.id, acao: 'chamado.fila_cliente', entidade: 'cliente', entidade_id: clienteId,
+      antes: { fila }, depois: { fila: nova } }, client);
+    await client.query('COMMIT');
+    res.json({ mensagem: 'Fila de prioridade salva.', fila: nova.map((id, i) => ({ id, ordem_cliente: i + 1 })) });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[chamados PUT /ordem-cliente]', err);
+    res.status(500).json({ erro: 'Erro ao salvar a fila de prioridade', detalhe: err.message });
+  } finally {
+    client.release();
   }
 });
 

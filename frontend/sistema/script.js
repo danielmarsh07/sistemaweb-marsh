@@ -2359,7 +2359,8 @@ async function loadChamados() {
         ? `<br><small class="ch-quem-abriu" title="Quem abriu o chamado">Aberto por ${escapeHtml(ch.quem_abriu_nome)}</small>` : ''}</td>
       <td data-label="Tecnologia">${escapeHtml(ch.tecnologia_nome || '-')}</td>
       <td data-label="Status">${badgeStatus(ch.status)}${badgeSlaInline(ch.sla)}</td>
-      <td data-label="Prioridade">${badgePrioridade(ch.prioridade)}${ch.avaliacao_nota ? `<br><small style="color:#f59e0b">${'★'.repeat(ch.avaliacao_nota)}</small>` : ''}</td>
+      <td data-label="Prioridade">${badgePrioridade(ch.prioridade)}${ch.ordem_cliente && !['resolvido', 'fechado'].includes(ch.status)
+        ? `<br><small class="ch-fila-cliente" title="Posição na fila de prioridade definida pelo administrador do cliente no portal" style="font-weight:600">Fila do cliente: ${ch.ordem_cliente}º</small>` : ''}${ch.avaliacao_nota ? `<br><small style="color:#f59e0b">${'★'.repeat(ch.avaliacao_nota)}</small>` : ''}</td>
       <td data-label="Abertura">${formatData(ch.data_criacao)}</td>
       <td data-label="Ações" class="td-acoes">
         <button class="btn btn-icon btn-edit" title="Ver detalhes" aria-label="Ver detalhes" onclick="abrirDetalheChamado(${ch.id})">${iconSVG('eye')}</button>

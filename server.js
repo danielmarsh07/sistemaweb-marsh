@@ -1631,6 +1631,11 @@ async function iniciar() {
        WHERE e.id = ch.empresa_id AND ch.atribuido_para_usuario_id IS NULL AND e.abap_padrao_usuario_id IS NOT NULL
          AND ch.ativo = TRUE AND ch.status NOT IN ('resolvido', 'fechado');`);
 
+    // 47. Fila de prioridade do cliente: o administrador da empresa (gestor) arrasta os chamados em aberto no portal
+    //     e define a ordem em que quer que a Marsh atenda. ordem_cliente = posição (1 = primeiro); NULL = sem posição
+    //     (vai para o fim da fila, mais antigos primeiro). Quem mudou e quando ficam na auditoria.
+    await pool.query(`ALTER TABLE chamados ADD COLUMN IF NOT EXISTS ordem_cliente INTEGER;`);
+
     // 44. Consumo de IA (Financeiro): chave de ADMINISTRADOR de cada provedor (cifrada; só lê os custos), o gasto
     //     diário buscado nas APIs de custos e as recargas lançadas à mão — nenhum provedor informa o saldo por API,
     //     então saldo estimado = recargas − gasto desde a primeira recarga.

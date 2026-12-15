@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.2', data: '2026-12-15', destaques: [
+      'Portal do cliente: o administrador da empresa define a fila de prioridade dos chamados em aberto, arrastando os cartões ou pelas setas (ordenação "Fila de prioridade da empresa")',
+      'A posição na fila aparece para todos da empresa e, no painel da Marsh, junto da prioridade de cada chamado'
+    ] },
     { versao: 'v11.1', data: '2026-12-14', destaques: [
       'Portal: o administrador da empresa abre a lista de chamados em "Todos da empresa", para acompanhar a equipe',
       'Portal: o Financeiro (faturas da empresa) não aparece mais para gestores; as faturas continuam chegando por e-mail',
