@@ -436,6 +436,28 @@ function lerChamado(b) {
   };
 }
 
+/** Nome comparável: minúsculo, sem acento e com um espaço entre as palavras. */
+const normalizarNome = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Solicitante do Conector sem e-mail: procura o usuário ativo do MESMO cliente pelo nome digitado - primeiro o
+ * nome completo igual, depois as palavras digitadas como começo do nome ("Alexandre" -> "Alexandre Beda").
+ * Só usa se houver exatamente um candidato; assim o chamado nasce com o nome completo e o e-mail da pessoa, entra
+ * na conta dela no filtro "Quem abriu" e os retornos chegam a ela. Ambíguo ou sem candidato: fica como digitado.
+ */
+async function resolverSolicitante(db, cliente_id, nome) {
+  const alvo = normalizarNome(nome);
+  if (!cliente_id || !alvo) return null;
+  const us = (await db.query(
+    `SELECT nome, email FROM usuarios WHERE cliente_id = $1 AND ativo = TRUE AND NULLIF(TRIM(email), '') IS NOT NULL`,
+    [cliente_id])).rows;
+  const iguais = us.filter(u => normalizarNome(u.nome) === alvo);
+  if (iguais.length) return iguais.length === 1 ? iguais[0] : null;
+  const prefixo = us.filter(u => (normalizarNome(u.nome) + ' ').startsWith(alvo + ' '));
+  return prefixo.length === 1 ? prefixo[0] : null;
+}
+
 /** Descrição curta do chamado (a especificação inteira fica na coluna própria). */
 function descricaoCurta(pedido, temEspecificacao, sid) {
   const texto = pedido.length > 2000 ? `${pedido.slice(0, 2000)}…` : pedido;
@@ -477,6 +499,11 @@ router.post('/chamados', async (req, res) => {
           erro: `Limite de ${CHAMADOS_POR_HORA} chamados por hora desta licença atingido. Tente mais tarde ou fale com a Marsh Consultoria.`,
           motivo: 'limite_chamados'
         });
+      }
+      // Sem e-mail e sem vaga ligada a usuário: identifica a pessoa pelo nome (ver resolverSolicitante)
+      if (!d.solicitante_email && !aprovadoPeloSolicitante) {
+        const u = await resolverSolicitante(client, l.cliente_id, d.solicitante_nome);
+        if (u) { d.solicitante_nome = u.nome; d.solicitante_email = u.email; }
       }
       const r = await client.query(
         `INSERT INTO chamados (

@@ -22,6 +22,9 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.4', data: '2026-12-17', destaques: [
+      'Chamado aberto pelo Conector só com o primeiro nome do solicitante (ex.: "Alexandre") agora é reconhecido como do usuário do cliente com esse nome, quando só houver um: entra na conta dele no filtro "Quem abriu" e os retornos chegam ao e-mail dele'
+    ] },
     { versao: 'v11.3', data: '2026-12-17', destaques: [
       'Painel: botão "Fila do cliente" mostra todos os chamados em aberto do cliente escolhido na ordem de atendimento; o administrador da Marsh reordena arrastando a linha, pelas setas, levando ao topo ou digitando a posição',
       'A fila de prioridade é uma só para o cliente e a Marsh, e as duas telas mostram quem fez a última alteração e quando',

@@ -7,7 +7,7 @@ require('./_ambiente-local');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const pool = require('../backend/db');
-const BASE = 'http://localhost:3000/api';
+const BASE = process.env.BASE_TESTE || 'http://localhost:3000/api';
 
 const ok = (c, msg) => console.log(c ? 'OK  ' : 'FAIL', msg);
 const hash = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -105,6 +105,20 @@ const hash = s => crypto.createHash('sha256').update(s).digest('hex');
     const g2 = (await pool.query('SELECT prioridade, objetos_sap, solicitante_email FROM chamados WHERE id = $1', [id2])).rows[0];
     ok(g2.prioridade === 'media' && Array.isArray(g2.objetos_sap) && g2.objetos_sap.length === 0 && g2.solicitante_email === null,
       'prioridade padrão media, objetos opcionais, e-mail opcional');
+    // Solicitante sem e-mail com só o começo do nome (sem acento/maiúsculas): vira o usuário único do cliente
+    const cNome = await conector('/chamados', { ...base, titulo: 'Solicitante pelo primeiro nome', solicitante_nome: 'gestor a',
+      solicitante_email: '' });
+    const gNome = (await pool.query('SELECT solicitante_nome, solicitante_email FROM chamados WHERE id = $1', [cNome.body?.id])).rows[0];
+    ok(cNome.status === 201 && gNome?.solicitante_nome === 'Gestor A Teste' && gNome?.solicitante_email === `cc-gestor-a-teste-${sufixo}@exemplo.com`,
+      `solicitante "gestor a" sem e-mail vira o usuário Gestor A Teste com o e-mail dele (${JSON.stringify(gNome)})`);
+    // Dois candidatos para o mesmo começo de nome: fica como digitado
+    const uGestorA2 = await novoUsuario('Gestor Auxiliar', 'cliente', cliA);
+    usuariosIds.push(uGestorA2);
+    const cAmb = await conector('/chamados', { ...base, titulo: 'Solicitante ambiguo', solicitante_nome: 'Gestor', solicitante_email: '' });
+    const gAmb = (await pool.query('SELECT solicitante_nome, solicitante_email FROM chamados WHERE id = $1', [cAmb.body?.id])).rows[0];
+    ok(cAmb.status === 201 && gAmb?.solicitante_nome === 'Gestor' && gAmb?.solicitante_email === null,
+      `nome ambíguo (dois usuários começam com "Gestor") fica como digitado, sem e-mail (${JSON.stringify(gAmb)})`);
+    await pool.query('UPDATE usuarios SET ativo = FALSE WHERE id = $1', [uGestorA2]);
     const log2 = (await pool.query('SELECT observacao FROM chamados_status_log WHERE chamado_id = $1', [id2])).rows[0];
     ok(/\(NB-FUNC-2, DEV\)/.test(log2.observacao), `sem nome_maquina no corpo usa o nome da ativação (${log2.observacao})`);
 
