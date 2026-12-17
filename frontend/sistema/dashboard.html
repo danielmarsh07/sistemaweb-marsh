@@ -661,6 +661,8 @@
           <select id="filtro-chamados-cliente" class="filtro-select" onchange="onFiltroChamadosChange()">
             <option value="">Todos os clientes</option>
           </select>
+          <button type="button" id="btn-fila-cliente" class="btn btn-secondary btn-fila-cliente" onclick="alternarFilaCliente()" aria-pressed="false"
+                  title="Fila de prioridade do cliente escolhido: todos os chamados em aberto na ordem de atendimento">Fila do cliente</button>
           <select id="filtro-chamados-solicitante" class="filtro-select" onchange="onFiltroChamadosChange()"
                   title="Quem abriu o chamado (pelo portal ou pelo Conector SAP)">
             <option value="">Todas as pessoas</option>
@@ -676,6 +678,7 @@
           <label class="filtros-label">Até <input type="date" id="filtro-chamados-data-ate" class="filtro-select" onchange="onFiltroChamadosChange()"></label>
         </div>
 
+        <div id="fila-cliente-dica" class="fila-cliente-dica" hidden></div>
         <div class="table-container">
           <table>
             <thead>

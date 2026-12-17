@@ -4589,3 +4589,29 @@ tr:hover .vm-mais, .vm-btn:focus-visible .vm-mais { opacity: 1; }
 .loja-sub { display: block; font-size: 0.78rem; color: var(--text-muted); overflow-wrap: anywhere; }
 a.loja-sub { color: var(--primary); text-decoration: none; }
 a.loja-sub:hover { text-decoration: underline; }
+
+/* ===== Fila de prioridade do cliente no painel (v11.3) ===== */
+.btn-fila-cliente.ativo { background: #0d6efd; color: #fff; border-color: #0d6efd; }
+.fila-cliente-dica {
+  font-size: 13px; padding: 10px 14px; margin-bottom: 12px; border-radius: 8px;
+  background: rgba(13,110,253,0.08); border: 1px solid rgba(13,110,253,0.25); color: inherit;
+}
+.fila-cliente-dica small { opacity: 0.8; }
+.fila-painel-controle { display: inline-flex; align-items: center; gap: 3px; margin-right: 8px; vertical-align: middle; }
+.fila-painel-controle .fila-seta {
+  border: 1px solid #e2e8f0; background: transparent; color: inherit; border-radius: 6px;
+  width: 24px; height: 22px; font-size: 11px; line-height: 1; cursor: pointer; padding: 0;
+}
+.fila-painel-controle .fila-seta:hover:not(:disabled) { border-color: #0d6efd; color: #0d6efd; }
+.fila-painel-controle .fila-seta:disabled { opacity: 0.3; cursor: default; }
+.fila-painel-controle .fila-pos {
+  font-size: 12px; font-weight: 700; color: #0d6efd; background: rgba(13,110,253,0.1);
+  border: none; border-radius: 999px; padding: 2px 8px; white-space: nowrap; font-family: inherit;
+}
+.fila-painel-controle button.fila-pos { cursor: pointer; }
+.fila-painel-controle button.fila-pos:hover { outline: 1px solid #0d6efd; }
+.fila-painel-controle .fila-pos-vazia { color: #94a3b8; background: transparent; }
+tr.fila-movel { cursor: grab; }
+tr.fila-arrastando { opacity: 0.45; }
+tr.fila-alvo-antes > td { border-top: 3px solid #0d6efd !important; }
+tr.fila-alvo-depois > td { border-bottom: 3px solid #0d6efd !important; }

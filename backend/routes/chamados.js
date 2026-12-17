@@ -25,6 +25,8 @@ const ORDENS_CHAMADOS = {
 function ordemChamados(ordem, direcao) {
   const col = ORDENS_CHAMADOS[ordem];
   if (!col) return 'ch.data_criacao DESC';
+  // Fila do cliente: sem posição vai para o fim, mais antigos primeiro (a mesma ordem do PUT /ordem-cliente)
+  if (ordem === 'fila_cliente') return 'ch.ordem_cliente ASC NULLS LAST, ch.data_criacao ASC, ch.id ASC';
   return `${col} ${direcao === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, ch.data_criacao DESC`;
 }
 
@@ -269,17 +271,61 @@ router.get('/fila-conector', async (req, res) => {
 // uma parte da fila (a lista filtrada na tela): eles trocam de lugar entre si, nas posições que já ocupavam, e o
 // resto da fila não se mexe. Grava ordem_cliente 1..n em todos os chamados em aberto da empresa; concluídos saem
 // da fila (NULL). Chamado novo entra sem posição: fim da fila, mais antigos primeiro. (Antes de /:id.)
-router.put('/ordem-cliente', async (req, res) => {
+// v11.3: a fila é uma só e compartilhada. Também grava o administrador da Marsh (admin_empresa/admin_sistema, no
+// painel), informando cliente_id no corpo; técnico da Marsh só vê. Proteção contra tela velha: a tela manda em
+// fila_vista a fila como estava quando a pessoa moveu; se o outro lado mudou a ordem nesse meio tempo -> 409.
+// Corpo: { ids, cliente_id (só a Marsh informa), fila_vista (opcional) }.
+const pessoaNaoAdminCliente = 'Só o administrador da empresa define a fila de prioridade dos chamados.';
+async function clienteDaFila(req, clienteIdMarsh) {
   const { ehAdminCorporativo } = require('../services/contratos-conector');
-  const clienteId = req.usuario.cliente_id;
-  if (req.usuario.tipo !== 'cliente' || !clienteId || !(await ehAdminCorporativo(req.usuario.id, clienteId))) {
-    return res.status(403).json({ erro: 'Só o administrador da empresa define a fila de prioridade dos chamados.' });
+  if (req.usuario.tipo === 'cliente') {
+    const clienteId = req.usuario.cliente_id;
+    if (!clienteId || !(await ehAdminCorporativo(req.usuario.id, clienteId))) return { status: 403, erro: pessoaNaoAdminCliente };
+    return { clienteId };
   }
+  if (!ehAdmin(req.usuario.tipo)) return { status: 403, erro: 'Do lado da Marsh, só o administrador muda a fila de prioridade do cliente.' };
+  const clienteId = parseInt(clienteIdMarsh, 10);
+  if (!Number.isInteger(clienteId) || clienteId <= 0) return { status: 400, erro: 'Informe o cliente da fila.' };
+  const existe = (await pool.query('SELECT 1 FROM clientes WHERE id = $1 AND empresa_id = $2',
+    [clienteId, req.usuario.empresa_id || 1])).rows[0];
+  if (!existe) return { status: 400, erro: 'Cliente não encontrado.' };
+  return { clienteId };
+}
+
+// Última mudança na fila do cliente (auditoria): quem, de qual lado e quando. Mostrado no topo da fila nas duas telas.
+async function ultimaMudancaFila(empresa_id, clienteId, db = pool) {
+  const r = (await db.query(
+    `SELECT a.criado_em AS quando, u.nome AS usuario_nome, u.tipo
+       FROM auditoria a LEFT JOIN usuarios u ON u.id = a.usuario_id
+      WHERE a.empresa_id = $1 AND a.acao = 'chamado.fila_cliente' AND a.entidade_id = $2
+      ORDER BY a.criado_em DESC, a.id DESC LIMIT 1`, [empresa_id, clienteId])).rows[0];
+  if (!r) return null;
+  return { quando: r.quando, usuario_nome: r.usuario_nome || 'Usuário removido', lado: r.tipo === 'cliente' ? 'cliente' : 'marsh' };
+}
+
+// GET - Última mudança na fila de prioridade (cliente: a própria empresa; equipe Marsh: ?cliente_id=). (Antes de /:id.)
+router.get('/ordem-cliente/ultima', async (req, res) => {
+  const empresa_id = req.usuario.empresa_id || 1;
+  const clienteId = req.usuario.tipo === 'cliente' ? req.usuario.cliente_id : parseInt(req.query.cliente_id, 10);
+  if (!clienteId) return res.status(400).json({ erro: 'Informe o cliente.' });
+  try {
+    res.json({ ultima: await ultimaMudancaFila(empresa_id, clienteId) });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao buscar a última mudança da fila', detalhe: err.message });
+  }
+});
+
+router.put('/ordem-cliente', async (req, res) => {
+  const quem = await clienteDaFila(req, req.body && req.body.cliente_id);
+  if (quem.erro) return res.status(quem.status).json({ erro: quem.erro });
+  const { clienteId } = quem;
   const bruto = Array.isArray(req.body && req.body.ids) ? req.body.ids : null;
   const ids = bruto ? bruto.map(n => parseInt(n, 10)) : [];
   if (!bruto || !ids.length || ids.length > 1000 || ids.some(n => !Number.isInteger(n) || n <= 0) || new Set(ids).size !== ids.length) {
     return res.status(400).json({ erro: 'Informe os chamados na nova ordem (ids sem repetição).' });
   }
+  const vistaBruta = Array.isArray(req.body && req.body.fila_vista) ? req.body.fila_vista.slice(0, 2000) : null;
+  const filaVista = vistaBruta ? vistaBruta.map(n => parseInt(n, 10)).filter(n => Number.isInteger(n) && n > 0) : null;
   const empresa_id = req.usuario.empresa_id || 1;
   const client = await pool.connect();
   try {
@@ -289,6 +335,19 @@ router.put('/ordem-cliente', async (req, res) => {
         WHERE empresa_id = $1 AND cliente_id = $2 AND ativo = TRUE AND status NOT IN ('resolvido', 'fechado')
         ORDER BY ordem_cliente ASC NULLS LAST, data_criacao ASC, id ASC
         FOR UPDATE`, [empresa_id, clienteId])).rows.map(r => r.id);
+    // Tela velha: compara só os chamados que existem nos dois lados (chamado novo ou concluído desde então não
+    // conta). Se a ordem relativa deles mudou, alguém mexeu na fila depois que a tela foi carregada.
+    if (filaVista) {
+      const noServidor = new Set(fila), naTela = new Set(filaVista);
+      const a = filaVista.filter(id => noServidor.has(id)), b = fila.filter(id => naTela.has(id));
+      if (a.length !== b.length || a.some((id, i) => id !== b[i])) {
+        const ultima = await ultimaMudancaFila(empresa_id, clienteId, client);
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          erro: `A fila foi alterada${ultima ? ` por ${ultima.usuario_nome}` : ''} enquanto você ordenava. A lista foi atualizada: confira e mova de novo.`,
+          ultima });
+      }
+    }
     const naFila = new Set(fila);
     const fora = ids.filter(id => !naFila.has(id));
     if (fora.length) {
@@ -311,7 +370,8 @@ router.put('/ordem-cliente', async (req, res) => {
       empresa_id, usuario_id: req.usuario.id, acao: 'chamado.fila_cliente', entidade: 'cliente', entidade_id: clienteId,
       antes: { fila }, depois: { fila: nova } }, client);
     await client.query('COMMIT');
-    res.json({ mensagem: 'Fila de prioridade salva.', fila: nova.map((id, i) => ({ id, ordem_cliente: i + 1 })) });
+    res.json({ mensagem: 'Fila de prioridade salva.', fila: nova.map((id, i) => ({ id, ordem_cliente: i + 1 })),
+      ultima: await ultimaMudancaFila(empresa_id, clienteId) });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     console.error('[chamados PUT /ordem-cliente]', err);

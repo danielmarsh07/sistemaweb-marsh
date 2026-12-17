@@ -229,6 +229,9 @@
     }
     .fila-seta:hover:not(:disabled) { border-color: var(--blue, #0d6efd); color: var(--blue, #0d6efd); }
     .fila-seta:disabled { opacity: 0.3; cursor: default; }
+    button.fila-pos { border: none; cursor: pointer; font-family: inherit; }
+    button.fila-pos:hover { outline: 1px solid var(--blue, #0d6efd); }
+    .fila-dica .fila-ultima { display: block; margin-top: 0.25rem; opacity: 0.8; font-size: 0.8rem; }
     .chamado-card.fila-movel { cursor: grab; }
     .chamado-card.fila-arrastando { opacity: 0.45; }
     .chamado-card.fila-alvo-antes { box-shadow: 0 -3px 0 0 var(--blue, #0d6efd) !important; }
@@ -2111,6 +2114,8 @@
             </select>
             <label class="filtros-label">De <input type="date" id="pf-data-de" class="filtro-select" onchange="aoMudarFiltroPortal()"></label>
             <label class="filtros-label">Até <input type="date" id="pf-data-ate" class="filtro-select" onchange="aoMudarFiltroPortal()"></label>
+            <button type="button" class="filtro-btn" id="pf-priorizar" onclick="abrirFilaPortal()" hidden
+              title="Abre a fila de prioridade dos chamados em aberto da empresa para você reordenar">Priorizar chamados</button>
             <button type="button" class="filtro-btn" id="pf-limpar" onclick="limparFiltrosPortal()" hidden>Limpar filtros</button>
             <span class="filtros-contador" id="pf-contador"></span>
           </div>

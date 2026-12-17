@@ -2312,6 +2312,11 @@ async function loadChamados() {
   await popularSelectClientesChamados();
   await popularSelectSolicitantesChamados();
 
+  // v11.3: modo "Fila do cliente" (precisa de um cliente escolhido): lista toda a fila em aberto dele, sem paginação
+  if (filaClienteAtiva && !clienteId) filaClienteAtiva = false;
+  atualizarModoFilaCliente();
+  if (filaClienteAtiva) return loadFilaCliente(clienteId);
+
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (prioridade) params.set('prioridade', prioridade);
@@ -2341,11 +2346,31 @@ async function loadChamados() {
     return;
   }
 
-  tbody.innerHTML = lista.map(ch => {
+  tbody.innerHTML = lista.map(ch => htmlLinhaChamado(ch)).join('');
+}
+
+// Linha da tabela de chamados. fila = { i, n, mover } no modo "Fila do cliente": controles de posição na coluna #
+// (setas, topo e posição só para o administrador; técnico só vê a posição) e a linha arrastável.
+function htmlLinhaChamado(ch, fila = null) {
     const naoLidos = parseInt(ch.atendimentos_nao_lidos) || 0;
+    const classes = [naoLidos > 0 ? 'row-novidade' : '', fila && fila.mover ? 'fila-movel' : ''].filter(Boolean).join(' ');
+    const arrastar = fila && fila.mover ? ` draggable="true" data-fila-id="${ch.id}" ondragstart="filaPainelDragStart(event, ${ch.id})"
+      ondragend="filaPainelDragEnd(event)" ondragover="filaPainelDragOver(event)" ondragleave="filaPainelDragLeave(event)" ondrop="filaPainelDrop(event, ${ch.id})"` : '';
+    const posTxt = ch.ordem_cliente ? `${ch.ordem_cliente}º` : '–';
+    const controleFila = !fila ? '' : fila.mover ? `
+        <div class="fila-painel-controle">
+          <button type="button" class="fila-seta" title="Levar ao topo da fila" aria-label="Levar o chamado #${ch.id} ao topo"
+            onclick="moverFilaPainel(${ch.id}, 0)"${fila.i === 0 ? ' disabled' : ''}>⤒</button>
+          <button type="button" class="fila-seta" title="Subir na fila" aria-label="Subir o chamado #${ch.id}"
+            onclick="moverFilaPainel(${ch.id}, ${fila.i - 1})"${fila.i === 0 ? ' disabled' : ''}>▲</button>
+          <button type="button" class="fila-pos${ch.ordem_cliente ? '' : ' fila-pos-vazia'}" title="Clique para mover para outra posição"
+            aria-label="Mover o chamado #${ch.id} para outra posição" onclick="perguntarPosicaoFilaPainel(${ch.id})">${posTxt}</button>
+          <button type="button" class="fila-seta" title="Descer na fila" aria-label="Descer o chamado #${ch.id}"
+            onclick="moverFilaPainel(${ch.id}, ${fila.i + 1})"${fila.i === fila.n - 1 ? ' disabled' : ''}>▼</button>
+        </div>` : `<div class="fila-painel-controle"><span class="fila-pos${ch.ordem_cliente ? '' : ' fila-pos-vazia'}">${posTxt}</span></div>`;
     return `
-    <tr${naoLidos > 0 ? ' class="row-novidade"' : ''}>
-      <td data-label="#"><strong>#${ch.id}</strong></td>
+    <tr${classes ? ` class="${classes}"` : ''}${arrastar}>
+      <td data-label="#">${controleFila}<strong>#${ch.id}</strong></td>
       <td data-label="Título" class="td-titulo" style="max-width:240px;" title="${escapeHtml(ch.titulo)}">
         <div class="td-titulo-inner" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">
           ${escapeHtml(ch.titulo)}
@@ -2360,7 +2385,7 @@ async function loadChamados() {
       <td data-label="Tecnologia">${escapeHtml(ch.tecnologia_nome || '-')}</td>
       <td data-label="Status">${badgeStatus(ch.status)}${badgeSlaInline(ch.sla)}</td>
       <td data-label="Prioridade">${badgePrioridade(ch.prioridade)}${ch.ordem_cliente && !['resolvido', 'fechado'].includes(ch.status)
-        ? `<br><small class="ch-fila-cliente" title="Posição na fila de prioridade definida pelo administrador do cliente no portal" style="font-weight:600">Fila do cliente: ${ch.ordem_cliente}º</small>` : ''}${ch.avaliacao_nota ? `<br><small style="color:#f59e0b">${'★'.repeat(ch.avaliacao_nota)}</small>` : ''}</td>
+        ? `<br><small class="ch-fila-cliente" title="Posição na fila de prioridade do cliente (definida pelo administrador do cliente e pela Marsh; botão Fila do cliente)" style="font-weight:600">Fila do cliente: ${ch.ordem_cliente}º</small>` : ''}${ch.avaliacao_nota ? `<br><small style="color:#f59e0b">${'★'.repeat(ch.avaliacao_nota)}</small>` : ''}</td>
       <td data-label="Abertura">${formatData(ch.data_criacao)}</td>
       <td data-label="Ações" class="td-acoes">
         <button class="btn btn-icon btn-edit" title="Ver detalhes" aria-label="Ver detalhes" onclick="abrirDetalheChamado(${ch.id})">${iconSVG('eye')}</button>
@@ -2369,7 +2394,138 @@ async function loadChamados() {
       </td>
     </tr>
     `;
-  }).join('');
+}
+
+// ===== FILA DE PRIORIDADE DO CLIENTE (painel) =====
+// A fila é uma só, compartilhada com o administrador da empresa no portal (chamados.ordem_cliente). Aqui o
+// administrador da Marsh (só ele; técnico só vê) reordena: arrastar a linha, setas, topo ou digitar a posição.
+// Cada gravação manda a fila inteira na nova ordem e a fila que estava na tela (fila_vista): se o cliente mexeu
+// nesse meio tempo, o servidor recusa e a lista recarrega. Os demais filtros não valem neste modo.
+let filaClienteAtiva = false;
+let filaClienteIds = []; // fila na tela (ids, na ordem)
+let filaClienteId = null;
+let salvandoFilaPainel = false;
+
+function alternarFilaCliente() {
+  const clienteId = document.getElementById('filtro-chamados-cliente')?.value || '';
+  if (!filaClienteAtiva && !clienteId) { alert('Escolha o cliente para ver e ajustar a fila de prioridade dele.'); return; }
+  filaClienteAtiva = !filaClienteAtiva;
+  chamadosPaginacao.page = 1;
+  loadChamados();
+}
+
+function atualizarModoFilaCliente() {
+  const btn = document.getElementById('btn-fila-cliente');
+  if (btn) {
+    btn.classList.toggle('ativo', filaClienteAtiva);
+    btn.setAttribute('aria-pressed', filaClienteAtiva ? 'true' : 'false');
+    btn.textContent = filaClienteAtiva ? 'Sair da fila do cliente' : 'Fila do cliente';
+  }
+  const dica = document.getElementById('fila-cliente-dica');
+  if (dica && !filaClienteAtiva) { dica.hidden = true; dica.innerHTML = ''; }
+}
+
+async function loadFilaCliente(clienteId) {
+  const tbody = document.getElementById('chamados-tbody');
+  const lista = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await apiFetch(`${API_URL}/chamados?cliente_id=${encodeURIComponent(clienteId)}&status=em_aberto&ordem=fila_cliente&limit=200&page=${page}`);
+    if (!res || !res.ok) break;
+    const data = await res.json();
+    lista.push(...(data.chamados || []));
+    if (!data.paginacao || page >= data.paginacao.total_paginas) break;
+  }
+  filaClienteId = clienteId;
+  filaClienteIds = lista.map(ch => ch.id);
+  renderPaginacaoChamados({ total_paginas: 1 });
+
+  const mover = usuarioEhAdmin();
+  const r = await apiFetch(`${API_URL}/chamados/ordem-cliente/ultima?cliente_id=${encodeURIComponent(clienteId)}`);
+  const ultima = r && r.ok ? ((await r.json().catch(() => ({}))).ultima || null) : null;
+  const dica = document.getElementById('fila-cliente-dica');
+  if (dica) {
+    const nomeCli = document.getElementById('filtro-chamados-cliente')?.selectedOptions[0]?.textContent || 'cliente';
+    const quando = ultima ? new Date(ultima.quando).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : '';
+    dica.hidden = false;
+    dica.innerHTML = `<strong>Fila de prioridade de ${escapeHtml(nomeCli)}</strong> · ${lista.length} chamado(s) em aberto, na ordem de atendimento. ` +
+      (mover ? 'Arraste a linha, use as setas, ⤒ para o topo ou clique na posição para digitar outra. A mesma fila aparece para o administrador do cliente no portal.'
+        : 'Só o administrador da Marsh e o administrador do cliente mudam esta ordem.') +
+      ' Os outros filtros não valem neste modo.' +
+      (ultima ? `<br><small>Última alteração: ${escapeHtml(ultima.usuario_nome)} (${ultima.lado === 'marsh' ? 'Marsh' : 'cliente'}), em ${quando}.</small>` : '<br><small>O cliente ainda não definiu a fila: sem posição, vale a ordem de abertura (mais antigos primeiro).</small>');
+  }
+  if (!lista.length) { tbody.innerHTML = '<tr><td colspan="8" class="text-center">Nenhum chamado em aberto deste cliente</td></tr>'; return; }
+  tbody.innerHTML = lista.map((ch, i) => htmlLinhaChamado(ch, { i, n: lista.length, mover })).join('');
+}
+
+async function salvarFilaPainel(novaOrdem) {
+  if (salvandoFilaPainel) return;
+  salvandoFilaPainel = true;
+  try {
+    const res = await apiFetch(`${API_URL}/chamados/ordem-cliente`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cliente_id: Number(filaClienteId), ids: novaOrdem, fila_vista: filaClienteIds }) });
+    const r = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) alert(r.erro || 'Não foi possível salvar a fila de prioridade.');
+  } finally {
+    salvandoFilaPainel = false;
+    loadChamados();
+  }
+}
+
+// Move o chamado para o índice destino (0 = topo) da fila na tela
+function moverFilaPainel(id, destino) {
+  const ids = filaClienteIds.slice();
+  const i = ids.indexOf(id);
+  if (i < 0) return;
+  const d = Math.min(Math.max(0, destino), ids.length - 1);
+  if (d === i) return;
+  ids.splice(i, 1);
+  ids.splice(d, 0, id);
+  salvarFilaPainel(ids);
+}
+
+function perguntarPosicaoFilaPainel(id) {
+  const atual = filaClienteIds.indexOf(id) + 1;
+  const txt = prompt(`Mover o chamado #${id} para qual posição da fila? (1 a ${filaClienteIds.length}; hoje está em ${atual}º)`, String(atual));
+  if (txt == null) return;
+  const n = parseInt(txt, 10);
+  if (!Number.isInteger(n) || n < 1) { alert('Informe um número de posição (1 = o primeiro da fila).'); return; }
+  moverFilaPainel(id, n - 1);
+}
+
+// Arrastar e soltar a linha: solta antes ou depois da linha de destino, conforme a metade em que o mouse está
+let filaPainelArrastando = null;
+function filaPainelDragStart(ev, id) {
+  filaPainelArrastando = id;
+  ev.dataTransfer.effectAllowed = 'move';
+  try { ev.dataTransfer.setData('text/plain', String(id)); } catch { /* navegador antigo */ }
+  ev.currentTarget.classList.add('fila-arrastando');
+}
+function filaPainelDragEnd(ev) {
+  filaPainelArrastando = null;
+  ev.currentTarget.classList.remove('fila-arrastando');
+  document.querySelectorAll('.fila-alvo-antes, .fila-alvo-depois').forEach(el => el.classList.remove('fila-alvo-antes', 'fila-alvo-depois'));
+}
+function filaPainelDragOver(ev) {
+  if (filaPainelArrastando == null) return;
+  ev.preventDefault();
+  const el = ev.currentTarget, r = el.getBoundingClientRect();
+  const antes = ev.clientY < r.top + r.height / 2;
+  el.classList.toggle('fila-alvo-antes', antes);
+  el.classList.toggle('fila-alvo-depois', !antes);
+}
+function filaPainelDragLeave(ev) { ev.currentTarget.classList.remove('fila-alvo-antes', 'fila-alvo-depois'); }
+function filaPainelDrop(ev, alvoId) {
+  ev.preventDefault();
+  const origem = filaPainelArrastando;
+  const antes = ev.currentTarget.classList.contains('fila-alvo-antes');
+  filaPainelDragEnd({ currentTarget: ev.currentTarget });
+  if (origem == null || origem === alvoId) return;
+  const ids = filaClienteIds.filter(id => id !== origem);
+  const k = ids.indexOf(alvoId);
+  if (k < 0) return;
+  ids.splice(antes ? k : k + 1, 0, origem);
+  salvarFilaPainel(ids);
 }
 
 async function popularSelectClientesChamados() {

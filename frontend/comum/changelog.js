@@ -22,6 +22,12 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.3', data: '2026-12-17', destaques: [
+      'Painel: botão "Fila do cliente" mostra todos os chamados em aberto do cliente escolhido na ordem de atendimento; o administrador da Marsh reordena arrastando a linha, pelas setas, levando ao topo ou digitando a posição',
+      'A fila de prioridade é uma só para o cliente e a Marsh, e as duas telas mostram quem fez a última alteração e quando',
+      'Portal: botão "Priorizar chamados" para o administrador da empresa, mais os atalhos levar ao topo e digitar a posição',
+      'Se a fila mudou do outro lado enquanto você ordenava, a mudança não é gravada por cima: a lista recarrega para você conferir'
+    ] },
     { versao: 'v11.2', data: '2026-12-15', destaques: [
       'Portal do cliente: o administrador da empresa define a fila de prioridade dos chamados em aberto, arrastando os cartões ou pelas setas (ordenação "Fila de prioridade da empresa")',
       'A posição na fila aparece para todos da empresa e, no painel da Marsh, junto da prioridade de cada chamado'

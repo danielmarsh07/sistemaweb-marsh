@@ -740,6 +740,7 @@ async function carregarChamados() {
     if (Array.isArray(data) || !data.paginacao || page >= data.paginacao.total_paginas) break;
   }
   todosOsChamados = lista;
+  await carregarUltimaMudancaFila(); // "Última alteração" no topo da fila de prioridade
 
   montarFiltroPessoas();
   atualizarStats();
@@ -941,26 +942,77 @@ function aplicarFilaLocal(fila) {
   todosOsChamados.forEach(c => { c.ordem_cliente = pos.get(c.id) || null; });
 }
 
+// Fila completa da empresa, como está na tela agora (ids)
+const filaAtualEmpresa = () => todosOsChamados.filter(naFila).sort(compararFila).map(c => c.id);
+
+// v11.3: a fila é compartilhada com a Marsh (o administrador também reordena pelo painel). A tela manda a fila
+// que estava vendo (fila_vista); se o outro lado mexeu nesse meio tempo, o servidor recusa (409) e a lista recarrega.
+let ultimaMudancaFila = null; // { usuario_nome, lado: 'cliente' | 'marsh', quando }
+async function carregarUltimaMudancaFila() {
+  const res = await apiFetch(`${API}/chamados/ordem-cliente/ultima`);
+  const r = res && res.ok ? await res.json().catch(() => ({})) : {};
+  ultimaMudancaFila = r.ultima || null;
+}
+function textoUltimaMudancaFila() {
+  const u = ultimaMudancaFila;
+  if (!u) return '';
+  const quando = new Date(u.quando).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return `<span class="fila-ultima">Última alteração: ${escapeHtml(u.usuario_nome)} (${u.lado === 'marsh' ? 'Marsh' : 'sua empresa'}), em ${quando.replace(',', ' às')}.</span>`;
+}
+
 let salvandoFila = false;
 async function salvarFila(idsNovaOrdem) {
   if (salvandoFila) return;
   const antes = new Map(todosOsChamados.map(c => [c.id, c.ordem_cliente]));
+  const filaVista = filaAtualEmpresa();
   aplicarFilaLocal(filaComMovidos(idsNovaOrdem)); // na tela na hora; o servidor confirma em seguida
   renderChamados(filtrarLista());
   salvandoFila = true;
+  let recarregar = false;
   try {
     const res = await apiFetch(`${API}/chamados/ordem-cliente`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: idsNovaOrdem }) });
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: idsNovaOrdem, fila_vista: filaVista }) });
     const r = res ? await res.json().catch(() => ({})) : {};
+    if (res && res.status === 409) { recarregar = true; if (r.ultima) ultimaMudancaFila = r.ultima; }
     if (!res || !res.ok) throw new Error(r.erro || 'Não foi possível salvar a fila de prioridade.');
     aplicarFilaLocal(r.fila.map(f => f.id));
+    if (r.ultima) ultimaMudancaFila = r.ultima;
   } catch (err) {
     todosOsChamados.forEach(c => { c.ordem_cliente = antes.get(c.id) ?? null; });
     alert(err.message);
   } finally {
     salvandoFila = false;
-    renderChamados(filtrarLista());
+    if (recarregar) await carregarChamados(); else renderChamados(filtrarLista());
   }
+}
+
+// Mover direto para uma posição da fila da empresa (1 = topo). Manda a fila inteira na nova ordem.
+function moverParaPosicao(id, posicao) {
+  const fila = filaAtualEmpresa();
+  const i = fila.indexOf(id);
+  if (i < 0) return;
+  const destino = Math.min(Math.max(1, posicao), fila.length) - 1;
+  if (destino === i) return;
+  fila.splice(i, 1);
+  fila.splice(destino, 0, id);
+  salvarFila(fila);
+}
+function perguntarPosicaoFila(id) {
+  const total = filaAtualEmpresa().length;
+  const atual = filaAtualEmpresa().indexOf(id) + 1;
+  const txt = prompt(`Mover o chamado #${id} para qual posição da fila? (1 a ${total}; hoje está em ${atual}º)`, String(atual));
+  if (txt == null) return;
+  const n = parseInt(txt, 10);
+  if (!Number.isInteger(n) || n < 1) { alert('Informe um número de posição (1 = o primeiro da fila).'); return; }
+  moverParaPosicao(id, n);
+}
+
+// Botão "Priorizar chamados" (só o administrador da empresa): abre a fila com todos os chamados em aberto da empresa
+function abrirFilaPortal() {
+  filtrosPortal = { ...FILTROS_PADRAO_PORTAL, pessoa: '', status: 'ativos', ordem: 'fila' };
+  aplicarFiltrosNaTela();
+  aoMudarFiltroPortal();
 }
 
 // Ids dos chamados em aberto, na ordem em que estão na tela
@@ -1059,6 +1111,9 @@ function atualizarStats() {
 // ===== RENDER CHAMADOS =====
 function renderChamados(lista) {
   const container = document.getElementById('lista-chamados');
+  // "Priorizar chamados": atalho do administrador da empresa para a fila (some quando a fila já está aberta)
+  const btnPriorizar = document.getElementById('pf-priorizar');
+  if (btnPriorizar) btnPriorizar.hidden = !acessoPortal.gestor || filtrosPortal.ordem === 'fila';
 
   if (!lista.length) {
     // Nada nos "meus": oferece ver os da empresa (quem pode escolher pessoa)
@@ -1078,19 +1133,26 @@ function renderChamados(lista) {
   const ordenar = podeOrdenarFila();
   const ativosNaTela = lista.filter(naFila);
   const dica = !modoFila ? '' : `<div class="fila-dica">${ordenar
-    ? '<strong>Fila de prioridade da empresa.</strong> Arraste os cartões ou use as setas para definir a ordem em que a Marsh deve atender. A ordem é salva na hora e vale para todos.'
-    : '<strong>Fila de prioridade da empresa</strong>, definida pelo administrador da empresa: a Marsh atende nesta ordem.'}</div>`;
+    ? '<strong>Fila de prioridade da empresa.</strong> Arraste os cartões, use as setas, ⤒ para levar ao topo ou clique na posição para digitar outra. A ordem é salva na hora, vale para todos e a Marsh também pode ajustá-la.'
+    : '<strong>Fila de prioridade da empresa</strong>, definida pelo administrador da empresa junto com a Marsh: a Marsh atende nesta ordem.'}${textoUltimaMudancaFila()}</div>`;
   container.innerHTML = dica + lista.map(ch => {
     const naoLidos = parseInt(ch.atendimentos_nao_lidos) || 0;
     const quem = ch.quem_abriu_nome || ch.aberto_por_nome || ch.solicitante_nome;
     const ativo = modoFila && naFila(ch);
     const iTela = ativo ? ativosNaTela.indexOf(ch) : -1;
     const posicao = ativo && ch.ordem_cliente ? `<span class="fila-pos" title="Posição na fila de prioridade da empresa">${ch.ordem_cliente}º</span>` : '';
+    // Gestor: a posição vira botão para digitar a nova posição; ⤒ leva direto ao topo da fila
+    const posicaoGestor = `<button type="button" class="fila-pos${ch.ordem_cliente ? '' : ' fila-pos-vazia'}"
+      title="${ch.ordem_cliente ? 'Clique para mover para outra posição' : 'Ainda sem posição (fim da fila). Clique para escolher a posição'}"
+      aria-label="Mover o chamado #${ch.id} para outra posição" onclick="perguntarPosicaoFila(${ch.id})">${ch.ordem_cliente ? `${ch.ordem_cliente}º` : '–'}</button>`;
+    const noTopo = ch.ordem_cliente === 1;
     const controle = !ativo ? '' : ordenar ? `
       <div class="fila-controle" onclick="event.stopPropagation()">
+        <button type="button" class="fila-seta" title="Levar ao topo da fila" aria-label="Levar o chamado #${ch.id} ao topo da fila"
+          onclick="moverParaPosicao(${ch.id}, 1)"${noTopo ? ' disabled' : ''}>⤒</button>
         <button type="button" class="fila-seta" title="Subir na fila" aria-label="Subir o chamado #${ch.id} na fila"
           onclick="moverNaFila(${ch.id}, -1)"${iTela === 0 ? ' disabled' : ''}>▲</button>
-        ${posicao || '<span class="fila-pos fila-pos-vazia" title="Ainda sem posição: está no fim da fila">–</span>'}
+        ${posicaoGestor}
         <button type="button" class="fila-seta" title="Descer na fila" aria-label="Descer o chamado #${ch.id} na fila"
           onclick="moverNaFila(${ch.id}, 1)"${iTela === ativosNaTela.length - 1 ? ' disabled' : ''}>▼</button>
       </div>` : (posicao ? `<div class="fila-controle">${posicao}</div>` : '');
