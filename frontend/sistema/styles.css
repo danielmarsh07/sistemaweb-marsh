@@ -4615,3 +4615,12 @@ tr.fila-movel { cursor: grab; }
 tr.fila-arrastando { opacity: 0.45; }
 tr.fila-alvo-antes > td { border-top: 3px solid #0d6efd !important; }
 tr.fila-alvo-depois > td { border-bottom: 3px solid #0d6efd !important; }
+
+/* Botão Atualizar no cabeçalho do chamado */
+.btn-atualizar-chamado {
+  font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; margin-left: auto; margin-right: 8px;
+  border-radius: 8px; border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  background: transparent; color: var(--text-main, inherit); cursor: pointer; white-space: nowrap;
+}
+.btn-atualizar-chamado:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
+.btn-atualizar-chamado:disabled { opacity: .6; cursor: wait; }

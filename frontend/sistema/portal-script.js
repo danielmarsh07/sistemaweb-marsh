@@ -1255,6 +1255,30 @@ async function abrirDetalhe(id) {
   apiFetch(`${API}/chamados/${id}/marcar-lido`, { method: 'POST' }).catch(() => {});
 }
 
+// Recarrega o chamado aberto (botão Atualizar e Ivy) sem perder o comentário que está sendo digitado
+async function recarregarDetalheChamado() {
+  const modal = document.getElementById('modal-detalhe');
+  const id = parseInt(document.getElementById('comentario-chamado-id').value, 10);
+  if (!modal || !modal.classList.contains('show') || !id) return false;
+  const campo = document.querySelector('#form-comentario textarea');
+  const rascunho = campo ? campo.value : '';
+  const caixas = [modal, modal.querySelector('.modal-box')].filter(Boolean).map(el => [el, el.scrollTop]);
+  await abrirDetalhe(id);
+  if (campo) campo.value = rascunho;
+  caixas.forEach(([el, top]) => { el.scrollTop = top; });
+  return true;
+}
+
+async function atualizarDetalheChamado(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await recarregarDetalheChamado();
+    carregarChamados();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function badgeSlaDetalhe(sla) {
   if (!sla) return '';
   if (sla.sla_status === 'estourado') return `<span class="badge" style="background:#ef444420;color:#ef4444">SLA estourado</span>`;

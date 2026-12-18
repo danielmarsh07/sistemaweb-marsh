@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.5', data: '2026-12-18', destaques: [
+      'Botão Atualizar dentro do chamado, no sistema e no portal, sem perder o texto que está sendo digitado',
+      'O que a Ivy registra num chamado aparece na hora no chamado aberto, sem precisar sair e voltar'
+    ] },
     { versao: 'v11.4', data: '2026-12-17', destaques: [
       'Chamado aberto pelo Conector só com o primeiro nome do solicitante (ex.: "Alexandre") agora é reconhecido como do usuário do cliente com esse nome, quando só houver um: entra na conta dele no filtro "Quem abriu" e os retornos chegam ao e-mail dele'
     ] },

@@ -1876,6 +1876,14 @@
        sem fundo escurecido nem cantos de janela, para os textos usarem a largura da tela.
        No celular (< 769px) continua a janela de sempre. */
     .btn-voltar-pagina { display: none; }
+    /* Botão Atualizar no cabeçalho do chamado */
+    .btn-atualizar-chamado {
+      font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; margin-left: auto; margin-right: 8px;
+      border-radius: 8px; border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+      background: transparent; color: var(--text-main, inherit); cursor: pointer; white-space: nowrap;
+    }
+    .btn-atualizar-chamado:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
+    .btn-atualizar-chamado:disabled { opacity: .6; cursor: wait; }
     @media (min-width: 769px) {
       :root .modal-overlay.modal-pagina.show {
         left: 220px;
@@ -2251,6 +2259,7 @@
       <div class="modal-top">
         <button type="button" class="btn-voltar-pagina" onclick="fecharModal('modal-detalhe')" title="Voltar aos chamados (Esc)">&larr; Chamados</button>
         <h3 id="detalhe-titulo">Chamado #0</h3>
+        <button type="button" class="btn-atualizar-chamado" onclick="atualizarDetalheChamado(this)" title="Atualizar o chamado">&#x21bb; Atualizar</button>
         <button class="btn-fechar" onclick="fecharModal('modal-detalhe')">&times;</button>
       </div>
       <div class="modal-body">

@@ -301,6 +301,8 @@
       if (fn && paginaAtual === page && typeof window[fn] === 'function') window[fn]();
       // Portal (cliente)
       if (page === 'chamados'  && typeof window.carregarPortal === 'function') window.carregarPortal();
+      // Chamado aberto na tela (admin ou portal): recarrega o detalhe para o que a Ivy gravou aparecer na hora
+      if (page === 'chamados'  && typeof window.recarregarDetalheChamado === 'function') window.recarregarDetalheChamado();
       if (page === 'dashboard' && typeof window.carregarPortal === 'function') window.carregarPortal();
     } catch (e) {
       console.warn('[assistente refresh]', page, e);

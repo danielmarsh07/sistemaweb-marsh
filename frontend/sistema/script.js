@@ -2904,6 +2904,30 @@ async function abrirDetalheChamado(id) {
   apiFetch(`${API_URL}/chamados/${id}/marcar-lido`, { method: 'POST' }).catch(() => {});
 }
 
+// Recarrega o chamado aberto (botão Atualizar e Ivy) sem perder o atendimento que está sendo digitado
+async function recarregarDetalheChamado() {
+  const modal = document.getElementById('modal-detalhe-chamado');
+  const id = parseInt(document.getElementById('atendimento-chamado-id').value, 10);
+  if (!modal || !modal.classList.contains('show') || !id) return false;
+  const form = document.getElementById('form-atendimento');
+  const rascunho = Array.from(form.elements).filter(e => e.name && e.type !== 'hidden').map(e => [e, e.value]);
+  const caixas = [modal, modal.querySelector('.modal-content')].filter(Boolean).map(el => [el, el.scrollTop]);
+  await abrirDetalheChamado(id);
+  rascunho.forEach(([e, v]) => { e.value = v; });
+  caixas.forEach(([el, top]) => { el.scrollTop = top; });
+  return true;
+}
+
+async function atualizarDetalheChamado(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await recarregarDetalheChamado();
+    if (typeof currentPage !== 'undefined' && currentPage === 'chamados') loadChamados();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // ABAP responsável pelo chamado: com quem abriu, é o único que recebe os e-mails do chamado
 async function carregarResponsavel(ch) {
   const el = document.getElementById('detalhe-responsavel');
