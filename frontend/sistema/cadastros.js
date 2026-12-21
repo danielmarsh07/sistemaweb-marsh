@@ -412,6 +412,34 @@ async function salvarClientesAtendidos(usuarioId) {
   if (res.ok) abrirFichaUsuario(usuarioId);
 }
 
+// v11.6: áreas que o usuário do cliente atende nos chamados da própria empresa (ABAP, Fiori)
+const AREAS_ATENDIMENTO_FICHA = [['ABAP', 'ABAP'], ['FIORI', 'Fiori']];
+function editarAreasAtendimento(usuarioId, atuais) {
+  const alvo = document.getElementById('ficha-areas-lista');
+  if (!alvo) return;
+  const marcadas = new Set(atuais || []);
+  alvo.innerHTML = `
+    <div style="display:flex;gap:16px;margin:6px 0">
+      ${AREAS_ATENDIMENTO_FICHA.map(([v, l]) => `<label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" class="ficha-area" value="${v}" ${marcadas.has(v) ? 'checked' : ''}> ${l}</label>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn btn-secondary" onclick="abrirFichaUsuario(${usuarioId})">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="salvarAreasAtendimento(${usuarioId})">Salvar</button>
+    </div>`;
+}
+
+async function salvarAreasAtendimento(usuarioId) {
+  const areas = [...document.querySelectorAll('.ficha-area:checked')].map(i => i.value);
+  const res = await apiFetch(`${API_URL}/usuarios/${usuarioId}/areas-atendimento`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ areas })
+  });
+  if (!res) return;
+  const r = await res.json();
+  alert(r.mensagem || r.erro);
+  if (res.ok) abrirFichaUsuario(usuarioId);
+}
+
 async function abrirFichaUsuario(id) {
   const corpo = document.getElementById('ficha-usuario-corpo');
   corpo.innerHTML = '<p class="fin-muted">Carregando...</p>';
@@ -476,6 +504,19 @@ async function abrirFichaUsuario(id) {
       return `<li><div><strong>${escapeHtml(c.titulo)}</strong><span>${escapeHtml(origens || 'liberado')}${c.ultima_conclusao ? ` · última aula em ${diaBr(c.ultima_conclusao)}` : ''}</span></div>
         <div class="ficha-dir">${pill(`${c.concluidas}/${c.total_aulas} aulas · ${pct}%`, pct >= 100 ? '#2e7d4f' : pct > 0 ? '#1d6fd8' : '#64748b')}</div></li>`;
     }).join('')}</ul>` : fichaVazio('Nenhum curso liberado para esta pessoa.'), { texto: 'Treinamentos', acao: "fecharFichaUsuario(); showPage('treinamentos')" }));
+  }
+
+  // v11.6: usuário do cliente que também atende os chamados de uma área da própria empresa (ABAP, Fiori)
+  if (cliente && u.cliente_id) {
+    const areas = Array.isArray(u.atende_areas) ? u.atende_areas : [];
+    const rotulos = areas.map(a => (AREAS_ATENDIMENTO_FICHA.find(x => x[0] === a) || [a, a])[1]);
+    caixas.push(fichaCaixa('Atende chamados da empresa', `
+      <p class="ficha-resumo">No portal ele vê e atende os chamados de ${escapeHtml(u.cliente_nome || 'sua empresa')} destas áreas
+        (categoria ou módulo do chamado): comentar, mudar status e encerrar, com o solicitante avisado por e-mail.</p>
+      <div id="ficha-areas-lista">${areas.length
+        ? `<ul class="ficha-lista">${rotulos.map(r => `<li><div><strong>${escapeHtml(r)}</strong></div></li>`).join('')}</ul>`
+        : fichaVazio('Nenhuma área: ele só abre e acompanha os próprios chamados.')}</div>`,
+      { texto: 'Alterar', acao: `editarAreasAtendimento(${u.id}, ${escapeHtml(JSON.stringify(areas))})` }, 'ficha-caixa-larga'));
   }
 
   // v10.5: consultor da equipe Marsh — clientes cujos chamados ele lê e atende pelo Conector (modo interno)

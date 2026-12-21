@@ -291,7 +291,7 @@ servico.post('/chamados/:id/preparo', async (req, res) => {
 // gestor, não entra na fila de análise do agente e não envia e-mail — fica na timeline do chamado (o cliente vê
 // no portal). Autor e responsável = usuário da equipe indicado por autor_email (mesma empresa da chave).
 const TIPOS_INTERNO = ['melhoria', 'erro', 'nova_funcionalidade', 'duvida'];
-const MODULOS_INTERNO = ['FI', 'CO', 'SD', 'MM', 'PP', 'PM', 'QM', 'HR', 'BASIS', 'ABAP', 'CPI', 'FISCAL', 'OUTRO'];
+const MODULOS_INTERNO = ['FI', 'CO', 'SD', 'MM', 'PP', 'PM', 'QM', 'HR', 'BASIS', 'ABAP', 'FIORI', 'CPI', 'FISCAL', 'OUTRO'];
 const PRIORIDADES_INTERNO = ['baixa', 'media', 'alta', 'critica'];
 const RE_SID = /^[A-Z0-9]{3}$/;
 

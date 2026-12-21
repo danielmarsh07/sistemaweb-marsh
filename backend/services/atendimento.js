@@ -82,7 +82,8 @@ async function registrarAtendimento(o) {
   }
 
   const nome = usuario.nome || 'usuário';
-  const quem = isCliente ? 'pelo cliente' : 'pela Marsh';
+  // v11.6: tipo 'atendente' = usuário do cliente que atende a área do chamado (ex.: ABAP/Fiori) — fala como atendimento
+  const quem = usuario.tipo === 'atendente' ? 'pelo atendente' : isCliente ? 'pelo cliente' : 'pela Marsh';
   const mudouPorAcao = acao !== 'comentario' && statusNovo;
   const texto = descricao ||
     `Status alterado de ${ROTULO_STATUS[ch.status] || ch.status} para ${ROTULO_STATUS[statusNovo]} ${quem} (${nome}).`;

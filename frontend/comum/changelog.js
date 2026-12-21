@@ -22,6 +22,11 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.6', data: '2026-12-21', destaques: [
+      'Usuário do cliente pode atender os chamados de ABAP e Fiori da própria empresa: o administrador marca as áreas na ficha do usuário (Cadastros → Usuários)',
+      'Quem atende por área vê esses chamados no portal, comenta, muda o status e encerra, e o solicitante recebe o aviso por e-mail; os chamados funcionais e a aprovação de chamado de outra pessoa continuam fora',
+      'Novo módulo Fiori nos chamados'
+    ] },
     { versao: 'v11.5', data: '2026-12-18', destaques: [
       'Botão Atualizar dentro do chamado, no sistema e no portal, sem perder o texto que está sendo digitado',
       'O que a Ivy registra num chamado aparece na hora no chamado aberto, sem precisar sair e voltar'

@@ -257,7 +257,7 @@ router.get('/:id/ficha', apenasAdmin, async (req, res) => {
   const empresa_id = req.usuario.empresa_id || 1;
   try {
     const u = (await pool.query(
-      `SELECT u.id, u.nome, u.email, u.tipo, u.ativo, u.cliente_id, u.portal_papel, u.data_criacao, u.super_usuario,
+      `SELECT u.id, u.nome, u.email, u.tipo, u.ativo, u.cliente_id, u.portal_papel, u.data_criacao, u.super_usuario, u.atende_areas,
               COALESCE(c.razao_social, c.nome) AS cliente_nome,
               EXISTS (SELECT 1 FROM clientes_admins ca WHERE ca.usuario_id = u.id AND ca.cliente_id = u.cliente_id) AS admin_empresa
        FROM usuarios u LEFT JOIN clientes c ON c.id = u.cliente_id
@@ -301,6 +301,37 @@ router.get('/:id/ficha', apenasAdmin, async (req, res) => {
                clientes_atendidos: clientesAtendidos });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao montar a ficha do usuário', detalhe: err.message });
+  }
+});
+
+// PUT /:id/areas-atendimento — v11.6 { areas: ['ABAP', 'FIORI'] } áreas que o usuário DO CLIENTE atende nos chamados
+// da própria empresa (categoria ou módulo do chamado): ele vê esses chamados no portal, mesmo sendo usuário de
+// licença, e comenta, muda status e encerra com o solicitante avisado por e-mail. Lista vazia tira. Só cliente.
+router.put('/:id/areas-atendimento', apenasAdmin, async (req, res) => {
+  const empresa_id = req.usuario.empresa_id || 1;
+  const { normalizarAreas, AREAS_ATENDIMENTO } = require('../middleware/chamados-do-aluno');
+  const bruto = Array.isArray(req.body?.areas) ? req.body.areas : null;
+  if (!bruto) return res.status(400).json({ erro: `areas: lista com ${AREAS_ATENDIMENTO.join(', ')}.` });
+  const areas = normalizarAreas(bruto);
+  if (areas.length !== new Set(bruto.map(a => String(a || '').trim().toUpperCase())).size) {
+    return res.status(400).json({ erro: `Área inválida. Use: ${AREAS_ATENDIMENTO.join(', ')}.` });
+  }
+  try {
+    const u = (await pool.query('SELECT id, nome, tipo, cliente_id, atende_areas FROM usuarios WHERE id = $1 AND empresa_id = $2',
+      [req.params.id, empresa_id])).rows[0];
+    if (!u) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+    if (u.tipo !== 'cliente' || !u.cliente_id) {
+      return res.status(400).json({ erro: 'Só usuário de cliente (com empresa vinculada) atende por área. Equipe Marsh usa "Clientes que atende".' });
+    }
+    await pool.query('UPDATE usuarios SET atende_areas = $1::text[] WHERE id = $2', [areas, u.id]);
+    await auditoria.registrar({
+      empresa_id, usuario_id: req.usuario.id, acao: 'usuario.areas_atendimento', entidade: 'usuario', entidade_id: u.id,
+      antes: { areas: u.atende_areas || [] }, depois: { areas }
+    });
+    res.json({ mensagem: areas.length ? `${u.nome} atende os chamados ${areas.join(' e ')} da empresa dele.`
+      : `${u.nome} não atende mais chamados da empresa (só os próprios).`, areas });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao salvar as áreas de atendimento', detalhe: err.message });
   }
 });
 

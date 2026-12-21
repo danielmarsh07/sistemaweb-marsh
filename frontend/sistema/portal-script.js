@@ -783,6 +783,8 @@ const STATUS_ATIVOS = ['aberto', 'em_andamento', 'aguardando_cliente'];
 const ORDEM_STATUS = { aberto: 1, em_andamento: 2, aguardando_cliente: 3, resolvido: 4, fechado: 5 };
 const ORDEM_PRIORIDADE = { critica: 1, alta: 2, media: 3, baixa: 4 };
 
+// v11.6: usuário de vaga que atende áreas (ABAP/Fiori) vê também chamados de outras pessoas da empresa
+const chamadoDeOutraPessoa = ch => !!ch && !ch.meu && Number(ch.aberto_por_usuario_id) !== Number(usuario && usuario.id);
 // Só o usuário de vaga não escolhe pessoa: ele já vê só os próprios chamados
 const escolhePessoa = () => acessoPortal.papel !== 'aluno';
 // Administrador da empresa (gestor) abre em "Todos da empresa": ele acompanha a equipe; os demais em "Meus chamados"
@@ -1221,7 +1223,7 @@ async function abrirDetalhe(id) {
     ${ch.origem !== 'conector' && ch.tipo_demanda ? `<div><strong>Tipo</strong>${escapeHtml(ROTULO_TIPO_CHAMADO[ch.tipo_demanda] || ch.tipo_demanda)}</div>` : ''}
     ${ch.tecnologia_nome || !ch.sid ? `<div><strong>Tecnologia</strong>${escapeHtml(ch.tecnologia_nome || 'Geral')}</div>` : ''}
     <div><strong>Aberto em</strong>${formatDataHora(ch.data_abertura)}</div>
-    ${acessoPortal.papel !== 'aluno' && (ch.aberto_por_nome || ch.solicitante_nome) ? `<div><strong>Aberto por</strong>${escapeHtml(ch.aberto_por_nome || ch.solicitante_nome)}</div>` : ''}
+    ${(acessoPortal.papel !== 'aluno' || chamadoDeOutraPessoa(ch)) && (ch.aberto_por_nome || ch.solicitante_nome) ? `<div><strong>Aberto por</strong>${escapeHtml(ch.aberto_por_nome || ch.solicitante_nome)}</div>` : ''}
     ${ch.sla && ch.sla.sla_status !== 'concluido' ? `<div><strong>SLA</strong>${badgeSlaDetalhe(ch.sla)}</div>` : ''}
     ${ch.categoria ? `<div><strong>Categoria</strong>${escapeHtml(ch.categoria)}</div>` : ''}
     ${ch.data_fechamento ? `<div><strong>Fechado em</strong>${formatDataHora(ch.data_fechamento)}</div>` : ''}
@@ -1230,7 +1232,8 @@ async function abrirDetalhe(id) {
 
   // Chamado do Conector SAP: SID, módulo, objetos, pedido, especificação e a aprovação do gestor
   // (ou do próprio usuário de vaga, se o cliente o autorizou a aprovar os próprios chamados)
-  const podeDecidir = acessoPortal.papel !== 'aluno' || !!acessoPortal.aprova_chamados;
+  // v11.6: o atendente por área (ABAP/Fiori) não aprova chamado de outra pessoa
+  const podeDecidir = acessoPortal.papel !== 'aluno' || (!!acessoPortal.aprova_chamados && !chamadoDeOutraPessoa(ch));
   document.getElementById('detalhe-conector').innerHTML =
     ChamadoConector.blocoHtml(ch, { podeAprovar: podeDecidir, podeRecusar: podeDecidir });
   ChamadoConector.aoDecidir = async (cid) => { await carregarChamados(); await abrirDetalhe(cid); };

@@ -6,7 +6,7 @@ const { calcularSla } = require('../services/sla');
 const { registrarAtendimento, AtendimentoErro } = require('../services/atendimento');
 const storage = require('../services/storage');
 const sap = require('../services/sap');
-const { condicaoProprios } = require('../middleware/chamados-do-aluno');
+const { condicaoProprios, condicaoDoAluno, ladoDoRemetente } = require('../middleware/chamados-do-aluno');
 const { condicaoTecnico } = require('../middleware/escopo-tecnico');
 
 // Ordenação da listagem (?ordem=coluna&direcao=asc|desc). Lista fechada: nada do usuário entra cru no SQL.
@@ -149,8 +149,14 @@ router.get('/', async (req, res) => {
       where += ` AND ch.cliente_id = $${idx++}`;
       whereParams.push(req.usuario.cliente_id || null);
     }
-    // Usuário de vaga do Conector: só os próprios chamados (middleware chamados-do-aluno)
-    if (req.soProprios) { where += ` AND ${condicaoProprios(idx++)}`; whereParams.push(req.usuario.id); }
+    // Usuário de vaga do Conector: só os próprios chamados (middleware chamados-do-aluno);
+    // v11.6: se atende áreas (ex.: ABAP e Fiori), também os chamados dessas áreas da empresa dele
+    if (req.soProprios) {
+      if (req.atendeAreas) {
+        where += ` AND ${condicaoDoAluno(idx, idx + 1)}`; idx += 2;
+        whereParams.push(req.usuario.id, req.atendeAreas);
+      } else { where += ` AND ${condicaoProprios(idx++)}`; whereParams.push(req.usuario.id); }
+    }
     // Perfil Técnico: só os chamados dele (middleware escopo-tecnico)
     if (req.soDoTecnico) { where += ` AND ${condicaoTecnico(idx++)}`; whereParams.push(req.usuario.id); }
     // em_aberto = não concluídos (aberto, em andamento, aguardando cliente): filtro padrão da lista no painel
@@ -968,7 +974,8 @@ router.post('/:id/encerrar', async (req, res) => {
     }
 
     const nome = req.usuario.nome || (await pool.query('SELECT nome FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.nome || 'usuário';
-    const texto = `Chamado encerrado ${isCliente ? 'pelo cliente' : 'pela Marsh'} (${nome}).${motivo ? `\n\n${motivo}` : ''}`;
+    const lado = ladoDoRemetente(req, ch); // v11.6: 'atendente' = usuário do cliente atendendo a área
+    const texto = `Chamado encerrado ${lado === 'atendente' ? 'pelo atendente' : isCliente ? 'pelo cliente' : 'pela Marsh'} (${nome}).${motivo ? `\n\n${motivo}` : ''}`;
 
     const client = await pool.connect();
     let chamado, atendimento;
@@ -1003,7 +1010,7 @@ router.post('/:id/encerrar', async (req, res) => {
     }
 
     notificarNovoAtendimento({
-      atendimento, chamado, remetente_tipo: req.usuario.tipo, remetente_nome: nome, empresa_id
+      atendimento, chamado, remetente_tipo: lado, remetente_nome: nome, empresa_id
     }).catch(() => {});
 
     res.json({ mensagem: 'Chamado encerrado.', chamado: { id: chamado.id, status: chamado.status, data_fechamento: chamado.data_fechamento } });
@@ -1032,7 +1039,8 @@ router.post('/:id/atendimento', async (req, res) => {
     const nome = req.usuario.nome || (await pool.query('SELECT nome FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.nome;
     const r = await registrarAtendimento({
       chamado: ch,
-      usuario: { id: req.usuario.id, nome, tipo: req.usuario.tipo },
+      // v11.6: atendente da área (usuário do cliente) registra como atendimento, não como solicitante
+      usuario: { id: req.usuario.id, nome, tipo: ladoDoRemetente(req, ch) },
       acao: req.body?.acao,
       descricao: req.body?.descricao,
       tempo: parseInt(req.body?.tempo_gasto_minutos, 10) || 0
@@ -1076,8 +1084,10 @@ router.put('/:id/status', async (req, res) => {
 
     const nome = req.usuario.nome || (await pool.query('SELECT nome FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.nome || 'usuário';
     const encerra = status === 'resolvido' || status === 'fechado';
+    // v11.6: atendente da área (usuário do cliente atendendo chamado de outra pessoa) fala como atendimento
+    const lado = ladoDoRemetente(req, ch);
     const texto = `Status alterado de ${ROTULO_STATUS[ch.status] || ch.status} para ${ROTULO_STATUS[status]} ` +
-      `${isCliente ? 'pelo cliente' : 'pela Marsh'} (${nome}).${observacao ? `\n\n${observacao}` : ''}`;
+      `${lado === 'atendente' ? 'pelo atendente' : isCliente ? 'pelo cliente' : 'pela Marsh'} (${nome}).${observacao ? `\n\n${observacao}` : ''}`;
 
     const client = await pool.connect();
     let chamado, atendimento;
@@ -1112,7 +1122,7 @@ router.put('/:id/status', async (req, res) => {
       client.release();
     }
 
-    if (isCliente) {
+    if (lado === 'cliente') {
       notificarNovoAtendimento({
         atendimento, chamado, remetente_tipo: req.usuario.tipo, remetente_nome: nome, empresa_id
       }).catch(() => {});

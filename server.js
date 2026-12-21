@@ -776,6 +776,9 @@ async function iniciar() {
     await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_licencas_vaga_usuario ON licencas(vaga_id, usuario_id) WHERE vaga_id IS NOT NULL;`);
     // Usuário de vaga (aluno) autorizado pelo cliente a aprovar/recusar os próprios chamados do Conector
     await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS aprova_chamados_conector BOOLEAN NOT NULL DEFAULT FALSE;`);
+    // v11.6 — áreas que o usuário do cliente atende nos chamados da própria empresa (ex.: {ABAP,FIORI});
+    // vazio = só solicitante. Editado na ficha do usuário (middleware chamados-do-aluno).
+    await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS atende_areas TEXT[] NOT NULL DEFAULT '{}';`);
 
     // Uma vez: trilha dos cursos que já existem, pelo título (o painel corrige se precisar)
     const migTrilhas = await pool.query(

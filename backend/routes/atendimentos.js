@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const { registrarAtendimento, acaoDeTipoAntigo, AtendimentoErro } = require('../services/atendimento');
+const { ladoDoRemetente } = require('../middleware/chamados-do-aluno');
 
 // GET - Listar atendimentos de um chamado
 router.get('/chamado/:chamado_id', async (req, res) => {
@@ -61,7 +62,8 @@ router.post('/', async (req, res) => {
     // Cliente só comenta por esta rota (mudar status é pela rota própria)
     const acaoFinal = isCliente ? 'comentario' : (acao || acaoDeTipoAntigo(tipo));
     const r = await registrarAtendimento({
-      chamado: ch, usuario: { id: req.usuario.id, nome: req.usuario.nome, tipo: req.usuario.tipo },
+      // v11.6: atendente da área (usuário do cliente) comenta como atendimento: o aviso vai ao solicitante
+      chamado: ch, usuario: { id: req.usuario.id, nome: req.usuario.nome, tipo: ladoDoRemetente(req, ch) },
       acao: acaoFinal, descricao, tempo: parseInt(tempo_gasto_minutos, 10) || 0
     });
     res.status(201).json({ mensagem: 'Atendimento registrado com sucesso!', atendimento: r.atendimento, chamado: r.chamado });

@@ -95,9 +95,11 @@ router.get('/eu', async (req, res) => {
       if (v.licenca) v.licenca.sids = sidsContrato.join(',');
       delete v.contrato_conexoes;
     }
-    const aprova_chamados = !!(await pool.query(
-      'SELECT aprova_chamados_conector FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.aprova_chamados_conector;
-    res.json({ papel, gestor, vagas, aprova_chamados });
+    const flags = (await pool.query(
+      'SELECT aprova_chamados_conector, atende_areas FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0] || {};
+    const aprova_chamados = !!flags.aprova_chamados_conector;
+    // v11.6: áreas que ele atende nos chamados da empresa (ex.: ['ABAP', 'FIORI'])
+    res.json({ papel, gestor, vagas, aprova_chamados, atende_areas: flags.atende_areas || [] });
   } catch (err) { responderErro(res, err, 'Erro ao buscar seu acesso'); }
 });
 

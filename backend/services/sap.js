@@ -2,7 +2,7 @@
 const pool = require('../db');
 
 const TIPOS_DEMANDA = ['melhoria', 'erro', 'nova_funcionalidade', 'duvida'];
-const MODULOS = ['FI', 'CO', 'SD', 'MM', 'PP', 'PM', 'QM', 'HR', 'BASIS', 'ABAP', 'CPI', 'FISCAL', 'OUTRO'];
+const MODULOS = ['FI', 'CO', 'SD', 'MM', 'PP', 'PM', 'QM', 'HR', 'BASIS', 'ABAP', 'FIORI', 'CPI', 'FISCAL', 'OUTRO'];
 
 // Servidores SAP (SIDs) que o cliente pode escolher ao abrir chamado. Fonte principal: as licenças do Conector
 // ativas do cliente (tela Licenças — a chave da empresa vem primeiro, depois as licenças das pessoas, que copiam
