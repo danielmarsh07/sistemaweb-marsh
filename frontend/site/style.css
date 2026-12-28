@@ -408,3 +408,22 @@ h3 { font-size: 19px; line-height: 1.3; letter-spacing: -0.01em; font-weight: 70
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .js .revelar { opacity: 1; transform: none; }
 }
+
+/* Begin - INS - Daniel Lopes - 20261228 - Monitor de Notas SAP no site */
+/* Faixa do produto novo abaixo das tres frentes da secao Solucoes */
+.faixa-produto {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 20px; align-items: center;
+  margin-top: 24px; padding: 22px 26px; border-radius: var(--raio); text-decoration: none;
+  background: var(--azul-profundo); color: #fff; box-shadow: var(--sombra);
+}
+.faixa-produto:hover, .faixa-produto:focus-visible { box-shadow: var(--sombra-forte); outline: 2px solid var(--azul-claro); }
+.faixa-produto .etiqueta { position: static; white-space: nowrap; }
+.faixa-texto strong { display: block; font-size: 19px; }
+.faixa-texto span { display: block; font-size: 15px; color: rgba(255, 255, 255, .82); }
+.faixa-acao { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; color: #9fe3ff; white-space: nowrap; }
+.faixa-acao .seta { width: 18px; height: 18px; }
+@media (max-width: 720px) {
+  .faixa-produto { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .faixa-produto .etiqueta { justify-self: start; }
+}
+/* End    - INS - Daniel Lopes - 20261228 - Monitor de Notas SAP no site */

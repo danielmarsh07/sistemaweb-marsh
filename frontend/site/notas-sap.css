@@ -1,0 +1,24 @@
+/* Página do Monitor de Notas SAP — complementa style.css e conectores.css. */
+
+/* Painel da abertura: funil do cliente piloto */
+.painel-notas {
+  padding: 24px; border-radius: 20px; color: #fff;
+  background: rgba(8, 26, 54, .35); border: 1px solid rgba(255, 255, 255, .2); backdrop-filter: blur(8px);
+}
+.painel-titulo { font-weight: 700; font-size: 17px; }
+.painel-sub { font-size: 14px; color: rgba(255, 255, 255, .75); margin: 4px 0 18px; }
+.funil { list-style: none; display: grid; gap: 12px; }
+.funil-linha { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; margin-bottom: 5px; }
+.funil-linha strong { font-size: 16px; }
+.funil-barra { height: 22px; border-radius: 6px; background: #5aa9ec; }
+.funil .fraco .funil-barra { background: rgba(255, 255, 255, .28); }
+.funil .quente .funil-barra { background: #13a8e0; box-shadow: 0 0 0 2px #9fe3ff inset; }
+.funil .quente strong { color: #9fe3ff; }
+.painel-rodape { margin-top: 18px; font-size: 15px; color: rgba(255, 255, 255, .9); }
+
+/* Três entregas abaixo dos passos */
+.grade-entrega { margin-top: 32px; }
+
+@media (max-width: 560px) {
+  .painel-notas { padding: 16px; }
+}

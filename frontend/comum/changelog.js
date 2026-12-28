@@ -22,6 +22,10 @@
 
 (function (raiz) {
   const CHANGELOG = [
+    { versao: 'v11.7', data: '2026-12-28', destaques: [
+      'Novo produto no site: Monitor de Notas SAP, com página própria (notas-sap.html), link "Notas SAP" no menu e destaque na seção Soluções',
+      'A página explica o aviso diário das notas fiscais e da Reforma Tributária que faltam aplicar no SAP do cliente, os planos Básico, Completo e Completo + aplicação, e abre o contato para o piloto'
+    ] },
     { versao: 'v11.6', data: '2026-12-21', destaques: [
       'Usuário do cliente pode atender os chamados de ABAP e Fiori da própria empresa: o administrador marca as áreas na ficha do usuário (Cadastros → Usuários)',
       'Quem atende por área vê esses chamados no portal, comenta, muda o status e encerra, e o solicitante recebe o aviso por e-mail; os chamados funcionais e a aprovação de chamado de outra pessoa continuam fora',
